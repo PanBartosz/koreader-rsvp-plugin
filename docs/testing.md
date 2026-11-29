@@ -193,12 +193,12 @@ node tests/reference/generate.mjs --check
 
 Node 24+ strips the original TypeScript types. The generator captures actual scheduled
 delays, including groups, punctuation/aside/paragraph combinations, speed clamps and ramp
-indices. It uses the upstream whitespace fallback to compare identical tokens. The 246
+indices. It uses the upstream whitespace fallback to compare identical tokens. The 256
 reference cases are checked against the production Lua timing code on both Lua runtimes.
 Node is a development dependency only. Unicode tables were generated with Node 26.13.1
 (Unicode 17.0); regenerate/check them with `tests/reference/generate-unicode.mjs`.
 
-The suite has 358 unit cases and 58 native cases. Speeedy configuration tests verify factory
+The RC4 suite has 512 unit cases and 64 native cases. Speeedy configuration tests verify factory
 settings, the explicitly enabled Smart Speed profile, removal of RC2 hidden delays, and
 ramp position across pause, seek and same-book restart. Native tests retain provider-backed
 scheduling, hidden-control dispatch, pixel layout, rotation, saved settings and the installed
@@ -208,3 +208,16 @@ ink count once, avoiding a million assertion calls under LuaCov.
 Required RC3 commands: `make check-all`, `make test LUA=lua5.1`, three shuffled native
 repeats, `make integration-coverage` (new module layout), and the reference generator check.
 These checks are distinct from a physical e-ink trial.
+
+## Group ORP and color rendering (RC4)
+
+`node tests/reference/generate-orp.mjs --check` regenerates 138 fixtures by executing
+Speeedy’s original `computeOrp`, including groups and all three pivot positions. The
+Unicode generator now includes Mark categories for faithful combining-mark handling.
+The timing reference includes four- and five-word groups (256 cases total).
+
+Native tests draw into RGB32 buffers and count red and black pixels, verify fixed pivot
+placement through pause/rotation, preserve full five-token groups and their dwell, and
+verify quality frames do not increment the global page-refresh counter. Hidden-control
+pixel checks include peripheral context in the permitted refresh band. Screenshots use
+public-domain EPUB/PDF fixtures. Color and monochrome modes still need a physical trial.

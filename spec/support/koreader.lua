@@ -94,6 +94,8 @@ function Harness.new(options)
     end
     function h.settings:flush() h.flushes = h.flushes + 1 end
 
+    function h.screen:isColorEnabled() return options.color == true end
+
     local TextWidget = Class:extend{}
     function TextWidget:setText(text) self.text = text end
     function TextWidget:setMaxWidth(width) self.max_width = width end
@@ -106,9 +108,19 @@ function Harness.new(options)
     function TextWidget:paintTo(_, x, y)
         h.painted[#h.painted + 1] = {
             text = self.text, x = x, y = y, w = self:getSize().w, bold = self.bold,
+            color = self.fgcolor,
         }
     end
     function TextWidget:free() self.freed = true end
+
+    function h:paintedWord()
+        local painted = self:paint()
+        local widget = self.plugin.rsvp_widget
+        local count = self.plugin.ovp_alignment_enabled and not widget.wrapped and 3 or 1
+        local parts = {}
+        for i = 1, count do parts[i] = painted[i].text end
+        return table.concat(parts)
+    end
 
     h.bb = {}
     function h.bb:paintRect(x, y, w, height, color)
@@ -118,6 +130,11 @@ function Harness.new(options)
     function h.bb:paintBorder(x, y, w, height, size, color, radius, antialias)
         h.draws[#h.draws + 1] = { kind = "border", x = x, y = y, w = w,
             h = height, size = size, color = color, radius = radius, antialias = antialias }
+    end
+    h.bb.paintRectRGB32 = h.bb.paintRect
+    function h.bb:colorblitFromRGB32(_, x, y, ox, oy, w, height, color)
+        local last = h.painted[#h.painted]
+        last.x, last.y, last.color = x, y, color
     end
 
     local faces = {}
@@ -159,8 +176,12 @@ function Harness.new(options)
             return { x = #split_chars(text) * 10 }
         end },
         ["ffi/blitbuffer"] = { COLOR_WHITE = "white", COLOR_BLACK = "black",
-            COLOR_DARK_GRAY = "dark_gray" },
-        ["device"] = { screen = h.screen, hasKeys = function() return options.keys end },
+            new = function() return {fill = function() end, invert = function() end,
+                free = function() end} end,
+            COLOR_DARK_GRAY = "dark_gray", COLOR_LIGHT_GRAY = "light_gray",
+            colorFromString = function(color) return color end },
+        ["device"] = { screen = h.screen, hasKeys = function() return options.keys end,
+            hasEinkScreen = function() return options.eink ~= false end },
         ["luasettings"] = { open = function(_, path)
             h.settings_path = path
             return h.settings

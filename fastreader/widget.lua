@@ -10,12 +10,13 @@ local Device = require("device")
 local Screen = Device.screen
 local GestureRange = require("ui/gesturerange")
 local Pacing = require("fastreader/pacing")
+local Speeedy = require("fastreader/speeedy")
 local _ = require("fastreader/i18n")
 local T = require("ffi/util").template
 local ok, InputContainer = pcall(require, "ui/widget/container/inputcontainer")
 if not ok then InputContainer = require("ui/widget/inputcontainer") end
 
-local Widget = InputContainer:extend{ name = "fastreader_rsvp_widget" }
+local Widget = InputContainer:extend{ name = "fastreader_rsvp_widget", covers_fullscreen = true }
 local function scaled(n) return Screen:scaleBySize(n) end
 local function getFace(name, size)
     return Font:getFace(name, size) or Font:getFace("cfont", size)
@@ -27,18 +28,9 @@ local function inside(rect, pos)
     return pos.x >= rect.x and pos.x < rect.x + rect.w
         and pos.y >= rect.y and pos.y < rect.y + rect.h
 end
-local function anchor(word, face)
-    local chars, core = Pacing.coreChars(word)
-    local count = #core
-    local pivot = count <= 1 and 1 or (count <= 5 and 2 or (count <= 9 and 3 or 4))
-    local index = core[pivot] or 1
-    local left = width(table.concat(chars, "", 1, index - 1), face, true)
-    local letter = width(chars[index] or "", face, true)
-    return left + letter / 2, left, letter
-end
 
 function Widget:init()
-    self.word_widgets, self.labels, self.context_hits = {}, {}, {}
+    self.word_widgets, self.orp_widgets, self.labels, self.context_hits = {}, {}, {}, {}
     self:updateDimensions()
     self.key_events = { Close = { { "Back" }, doc = "close RSVP reader" } }
 end
@@ -51,6 +43,9 @@ function Widget:updateDimensions(dimen)
     self.text_padding = scaled(18)
     self.box_dimen = Geom:new{ x = margin, y = math.floor(sh * 0.38),
         w = sw - margin * 2, h = math.min(scaled(120), math.floor(sh * 0.24)) }
+    local extra = self.plugin.peripheral_context and scaled(30) or 0
+    self.refresh_dimen = Geom:new{ x = margin, y = self.box_dimen.y - extra,
+        w = self.box_dimen.w, h = self.box_dimen.h + extra * 2 }
     self.anchor_face = getFace(self.plugin.font_face, self.plugin.font_size)
     self.secondary_face = getFace(self.plugin.font_face, math.max(16, self.plugin.font_size - 6))
     local h = math.min(scaled(44), math.floor(sh / 12))
@@ -144,11 +139,12 @@ function Widget:onKeyPress(key)
 end
 
 function Widget:freeWidgets()
-    for _, group in ipairs({ self.word_widgets, self.labels }) do
+    if self.pivot_mask then self.pivot_mask:free(); self.pivot_mask = nil end
+    for _, group in ipairs({ self.word_widgets, self.orp_widgets, self.labels }) do
         for _, widget in pairs(group or {}) do widget:free() end
     end
     if self.wrapped then self.wrapped:free(); self.wrapped = nil end
-    self.word_widgets, self.labels, self.context_hits = {}, {}, {}
+    self.word_widgets, self.orp_widgets, self.labels, self.context_hits = {}, {}, {}, {}
 end
 
 function Widget:label(id, text, size, bold, max_width)
@@ -176,43 +172,121 @@ function Widget:getWordWidget(index)
     local widget = self.word_widgets[index]
     if not widget then
         widget = TextWidget:new{ text = "", face = self.anchor_face,
-            bold = true, padding = 0, fgcolor = BB.COLOR_BLACK }
+            bold = false, padding = 0, fgcolor = BB.COLOR_BLACK }
         self.word_widgets[index] = widget
     end
     return widget
 end
 
+-- Fast DU/A2 are monochrome waveforms. Never claim they can display a red pivot.
+function Widget:usesColor()
+    return Screen:isColorEnabled() and
+        (not Device:hasEinkScreen() or self.plugin.refresh_mode == "partial")
+end
+
+function Widget:layoutOrp(face)
+    local parts = {self.orp.before, self.orp.pivot, self.orp.after}
+    local total, baseline, height = 0, 0, 0
+    for i, text in ipairs(parts) do
+        local widget = self.orp_widgets[i]
+        if widget and widget.source_face ~= face then widget:free(); widget = nil end
+        if not widget then
+            widget = TextWidget:new{face = face, source_face = face, text = text,
+                padding = 0, bold = i == 2, fgcolor = BB.COLOR_BLACK}
+            self.orp_widgets[i] = widget
+        else widget:setText(text) end
+        local size = widget:getSize()
+        total = total + size.w
+        baseline = math.max(baseline, widget:getBaseline())
+        height = math.max(height, size.h)
+    end
+    self.orp_width, self.orp_baseline, self.orp_height = total, baseline, height
+    self.anchor_offset = self.orp_widgets[1]:getSize().w + self.orp_widgets[2]:getSize().w / 2
+end
+
 function Widget:updateWord(words, index)
     self.words, self.current_index = words, index
     if not words[index] then return end
-    local p, available = self.plugin, self.box_dimen.w - self.text_padding * 2
-    local finish = math.max(index, math.min(#words, p.chunk_end or index))
-    -- Reduce the group, never hide words behind an ellipsis or charge time for invisible words.
-    local face = getFace(p.font_face, p.font_size)
-    while finish > index and width(table.concat(words, " ", index, finish), face, true) > available do
-        finish = finish - 1
-    end
-    self.display_end, p.chunk_end = finish, finish
-    self.display_text = table.concat(words, " ", index, finish)
+    if self.pivot_mask then self.pivot_mask:free(); self.pivot_mask = nil end
+    local p, box = self.plugin, self.box_dimen
+    local available = box.w - self.text_padding * 2
+    self.display_end = math.max(index, math.min(#words, p.chunk_end or index))
+    p.chunk_end = self.display_end
+    self.display_text = table.concat(words, " ", index, self.display_end)
+    self.orp = Speeedy.computeOrp(self.display_text, p.pivot_position)
     local size = p.font_size
-    while size > 16 and width(self.display_text, face, true) > available do
-        size = size - 1
+    local target = math.floor(self.dimen.w * (0.5 + p.pivot_offset / 100))
+    local face
+    repeat
         face = getFace(p.font_face, size)
-    end
-    self.anchor_face = face
+        self:layoutOrp(face)
+        local left, right = self.anchor_offset, self.orp_width - self.anchor_offset
+        local fits = p.ovp_alignment_enabled
+            and left <= target - box.x - self.text_padding
+            and right <= box.x + box.w - self.text_padding - target
+            or not p.ovp_alignment_enabled and width(self.display_text, face, false) <= available
+        if fits or size <= 16 then break end
+        size = size - 1
+    until false
+    self.anchor_face, self.anchor_target = face, target
     local widget = self:getWordWidget(1)
-    if widget.face ~= face then widget:free(); self.word_widgets[1] = nil end
-    widget = self:getWordWidget(1)
+    if widget.source_face ~= face then
+        widget:free(); self.word_widgets[1] = nil
+        widget = self:getWordWidget(1); widget.source_face = face
+    end
     widget:setMaxWidth(nil)
     widget:setText(self.display_text)
     if self.wrapped then self.wrapped:free(); self.wrapped = nil end
     self.overflow = false
-    if widget:getSize().w > available then
+    local fits = p.ovp_alignment_enabled
+        and self.anchor_offset <= target - box.x - self.text_padding
+        and self.orp_width - self.anchor_offset <= box.x + box.w - self.text_padding - target
+        or not p.ovp_alignment_enabled and widget:getSize().w <= available
+    if not fits then
         self.wrapped = TextBoxWidget:new{ text = self.display_text, face = face,
-            bold = true, alignment = "center", width = available,
-            height = self.box_dimen.h - scaled(42), height_overflow_show_ellipsis = true }
+            bold = false, alignment = "center", width = available,
+            height = box.h - scaled(42), height_overflow_show_ellipsis = true }
         self.overflow = #self.wrapped.vertical_string_list > self.wrapped.lines_per_page
         if self.overflow then self.plugin:pauseRSVP() end
+    end
+    self.dithered = self:usesColor() and p.ovp_alignment_enabled and not self.wrapped or false
+end
+
+function Widget:paintPivot(bb, part, x, y, color)
+    if not self:usesColor() then part:paintTo(bb, x, y); return end
+    -- TextWidget's fgcolor path converts RGB to luminance. Reuse its native
+    -- glyph shaping as a coverage mask, then use KOReader's actual RGB blitter.
+    local size = part:getSize()
+    if size.w == 0 or size.h == 0 then return end
+    if not self.pivot_mask then
+        self.pivot_mask = BB.new(size.w, size.h, BB.TYPE_BB8)
+        self.pivot_mask:fill(BB.COLOR_WHITE)
+        part:paintTo(self.pivot_mask, 0, 0)
+        self.pivot_mask:invert()
+    end
+    bb:colorblitFromRGB32(self.pivot_mask, x, y, 0, 0, size.w, size.h, color)
+end
+
+function Widget:paintPeripheral(bb)
+    if not self.plugin.peripheral_context then return end
+    local box, count = self.box_dimen, self.plugin.peripheral_context_count
+    local previous = table.concat(self.words, " ", math.max(1, self.current_index - count),
+        self.current_index - 1)
+    local following = table.concat(self.words, " ", self.display_end + 1,
+        math.min(#self.words, self.display_end + count))
+    for i, text in ipairs({previous, following}) do
+        if text ~= "" then
+            local label = self:label("peripheral" .. i, text,
+                math.max(10, math.floor(self.plugin.font_size * 0.38)), false,
+                box.w - self.text_padding * 2)
+            -- Pale context is useful on LCD/color; keep adequate contrast in DU.
+            label.fgcolor = self:usesColor() and BB.COLOR_LIGHT_GRAY or BB.COLOR_BLACK
+            local size = label:getSize()
+            local y = i == 1 and box.y - scaled(26) or box.y + box.h + scaled(3)
+            local x = math.max(box.x + self.text_padding, math.min(self.anchor_target - size.w / 2,
+                box.x + box.w - self.text_padding - size.w))
+            label:paintTo(bb, math.floor(x), y)
+        end
     end
 end
 
@@ -246,35 +320,41 @@ function Widget:paintTo(bb)
     local p, box = self.plugin, self.box_dimen
     local sw, sh = self.dimen.w, self.dimen.h
     bb:paintRect(0, 0, sw, sh, BB.COLOR_WHITE)
-    local pad, available = self.text_padding, box.w - 2 * self.text_padding
+    local pad = self.text_padding
     -- Render the text first; it is a single measured group, including punctuation.
     if self.words and self.words[self.current_index] then
         local word = self:getWordWidget(1)
-        local w = word:getSize().w
-        local xpos = box.x + math.floor((box.w - w) / 2)
-        local offset, letter_start, letter_width = anchor(self.display_text, self.anchor_face)
-        if p.ovp_alignment_enabled and self.display_end == self.current_index then
-            xpos = math.floor(box.x + box.w * 0.46 - offset)
-            xpos = math.max(box.x + pad, math.min(xpos, box.x + box.w - pad - w))
-        end
-        local ypos = box.y + math.floor((box.h - word:getSize().h) / 2) - scaled(6)
-        self.focus_x = math.floor(xpos + offset)
+        local color = self:usesColor() and BB.colorFromString(p.pivot_color) or BB.COLOR_BLACK
         if self.wrapped then
+            self.focus_x = nil
             self.wrapped:paintTo(bb, box.x + pad, box.y + scaled(8))
-        else
-            word:paintTo(bb, xpos, ypos)
-            if p.ovp_alignment_enabled and self.display_end == self.current_index
-                and p.focus_style == "underline" then
-                bb:paintRect(math.floor(xpos + letter_start), ypos + word:getSize().h + scaled(4),
-                    math.max(2, letter_width), scaled(2), BB.COLOR_BLACK)
-            elseif p.ovp_alignment_enabled and self.display_end == self.current_index
-                and p.focus_style == "guides" then
-                local cx = math.floor(xpos + offset)
-                bb:paintRect(cx, box.y + scaled(8), 2, scaled(12), BB.COLOR_BLACK)
-                bb:paintRect(cx, box.y + box.h - scaled(20), 2, scaled(12), BB.COLOR_BLACK)
+        elseif p.ovp_alignment_enabled then
+            local x = math.floor(self.anchor_target - self.anchor_offset)
+            local y = box.y + math.floor((box.h - self.orp_height) / 2) - scaled(6)
+            self.focus_x = x + self.anchor_offset
+            for i, part in ipairs(self.orp_widgets) do
+                local py = y + self.orp_baseline - part:getBaseline()
+                if i == 2 then self:paintPivot(bb, part, x, py, color)
+                else part:paintTo(bb, x, py) end
+                x = x + part:getSize().w
             end
+            local cx = math.floor(self.focus_x)
+            local paint = self:usesColor() and bb.paintRectRGB32 or bb.paintRect
+            if p.focus_style == "guides" then
+                paint(bb, cx, box.y + scaled(8), 2, scaled(12), color)
+                paint(bb, cx, box.y + box.h - scaled(20), 2, scaled(12), color)
+            elseif p.focus_style == "underline" then
+                local pivot_w = self.orp_widgets[2]:getSize().w
+                paint(bb, math.floor(cx - pivot_w / 2), y + self.orp_height + scaled(4),
+                    math.max(2, pivot_w), scaled(2), color)
+            end
+        else
+            self.focus_x = nil
+            word:paintTo(bb, box.x + math.floor((box.w - word:getSize().w) / 2),
+                box.y + math.floor((box.h - word:getSize().h) / 2) - scaled(6))
         end
     end
+    if not p.paused then self:paintPeripheral(bb) end
     if p.focus_mode and not p.paused then
         self.context_hits = {}
         return
@@ -296,12 +376,7 @@ function Widget:paintTo(bb)
         self:paintContext(bb)
     else
         self.context_hits = {}
-        local preview = {}
-        for i = self.display_end + 1, math.min(#self.words,
-            self.display_end + p.words_preview_count - 1) do preview[#preview + 1] = self.words[i] end
-        self:centerLabel(bb, "preview", table.concat(preview, " "),
-            { x = box.x + pad, y = box.y + box.h + scaled(8),
-                w = available, h = scaled(26) }, 16)
+
     end
     local labels = { _("Rewind"), p.paused and _("Play") or _("Pause"), _("Next") }
     for i = 1, 3 do

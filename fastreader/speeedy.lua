@@ -12,6 +12,35 @@ function Speeedy.wordInfo(text)
     return length, common[clean] == true
 end
 
+-- Speeedy computes one ORP for the entire joined group, not one per word.
+function Speeedy.computeOrp(text, position)
+    local chars, indices, length = {}, {}, 0
+    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        chars[#chars + 1] = char
+        local cp = Unicode.codepoint(char)
+        if Unicode.isWord(cp) then
+            indices[#indices + 1] = #chars
+            length = length + (cp > 65535 and 2 or 1)
+        end
+    end
+    if #indices == 0 then return {before = "", pivot = text, after = ""} end
+    local pivot = length <= 1 and 0 or (length <= 5 and 1 or (length <= 9 and 2 or 3))
+    if position == "early" and pivot > 0 then pivot = pivot - 1
+    elseif position == "late" and pivot < math.min(length - 1, 4) then pivot = pivot + 1 end
+    -- Upstream falls back to the first character if UTF-16 length selected an
+    -- index beyond the code-point list (possible for very short astral strings).
+    local first = indices[pivot + 1] or indices[1]
+    local last = first
+    -- Only combining marks inside the original core belong to the pivot;
+    -- trailing marks remain in 'after', matching upstream's punctuation trim.
+    while last < indices[#indices] and Unicode.isMark(Unicode.codepoint(chars[last + 1])) do
+        last = last + 1
+    end
+    return {before = table.concat(chars, "", 1, first - 1),
+        pivot = table.concat(chars, "", first, last),
+        after = table.concat(chars, "", last + 1)}
+end
+
 function Speeedy.pauseMultiplier(word, comma_as_pause)
     local last
     for char in word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do last = char end

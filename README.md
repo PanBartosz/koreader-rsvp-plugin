@@ -1,11 +1,11 @@
-# FastReader — Speeedy timing for KOReader
+# FastReader — Speeedy timing and group ORP for KOReader
 
 An MIT-licensed fork of [Ivan Karpushchenko’s FastReader](https://github.com/karpushchenko/koreader-rsvp-plugin)
-with a focused e-ink player and a faithful port of the timing rules from
+with a focused e-ink player and a faithful port of the timing and group ORP rules from
 [Speeedy](https://github.com/sami-29/speeedy). It reads the book already open in KOReader,
 using its native document providers and per-book sidecars.
 
-**2.0.0-rc.3 is a release candidate.** The earlier RC2 timing heuristics have been replaced.
+**2.0.0-rc.4 is a release candidate.** RC4 adds Speeedy’s shared group pivot, visual emphasis and peripheral context.
 Timing calculations are checked against the pinned original TypeScript engine, not just
 against a second implementation of our own formula. Physical e-ink response still needs
 a device trial; matching calculated durations does not make LCD and e-ink refresh identical.
@@ -13,7 +13,8 @@ a device trial; matching calculated durations does not make LCD and e-ink refres
 ## Current interface
 
 <p>
-  <img src="docs/images/player.png" width="280" alt="Focused single-word reading with recognition-point guides">
+  <img src="docs/images/group-color.png" width="280" alt="Two-word group with a red bold pivot and peripheral context">
+  <img src="docs/images/player.png" width="280" alt="Monochrome reading with a bold pivot and recognition-point guides">
   <img src="docs/images/context.png" width="280" alt="Paused reading with selectable context and compact controls">
   <img src="docs/images/settings.png" width="280" alt="Speeedy Smart Speed and timing settings in KOReader">
 </p>
@@ -37,10 +38,38 @@ Actual KOReader 2026.07.1 captures. The sample is Shakespeare’s public-domain 
   (500 by default). Pause does not reset the ramp; the local stream index is saved with
   the book cursor. It starts from the locally opened reading stream, not a whole-book
   word index that KOReader’s page extractor does not provide.
-- Optional groups of 1–3 words use Speeedy’s first-word speed and last-word punctuation.
-  They may cross sentence boundaries. Groups shrink to fit so unread words are never
-  hidden or charged for. **ORP and groups are mutually exclusive:** enabling ORP selects
-  one word; choosing groups disables alignment and its marker.
+- Groups of **1–5 words** use Speeedy’s first-word speed and last-word punctuation.
+  They may cross sentence boundaries. Their dwell scales with the number of words.
+  A group retains all its available tokens when it needs a smaller font or wrapping.
+
+## Group ORP and visual highlights
+
+ORP works with every group size. Speeedy joins the group with spaces and computes one
+pivot from its combined letter/number length. For example, `i nagle` highlights the `a`
+in the second word. Only that pivot is bold; the surrounding text uses regular weight.
+The Early / Balanced / Late positions port the original index adjustment. The horizontal
+pivot offset is independent (default −10% of the player width).
+
+Guides are on by default and can be hidden without removing the pivot. Peripheral context
+is also on, one word before and after the active group (configurable 1–3). These context
+words do not count toward the current group or its dwell. Context follows the actual end
+of the group, avoiding the browser’s duplicate-next-word behavior in multiword mode.
+Pause keeps the current group and its anchor in place.
+
+**E-ink has two explicit visual variants:**
+
+- **Fast DU / A2:** regular black text with a bold black pivot and black guides. These
+  waveforms are monochrome; changing the pivot color cannot make them display red.
+- **Color / quality:** the chosen pivot color (Speeedy red `#e63946` by default) on a
+  color-enabled screen, with color refresh hints. This can be slower on a Kaleido panel.
+  Monochrome screens keep the bold black pivot. Quality frames use KOReader’s `[partial]`
+  refresh so RSVP groups do not consume the reader’s global page-flash counter.
+
+The **E-ink comfort · groups of two** profile selects two words + ORP + Smart Speed, retaining
+WPM and font, using Fast DU. Color is available under **E-ink refresh → Refresh mode**.
+The player is opaque, and the refresh region includes the group and peripheral context.
+Wide groups shrink the font, then wrap if necessary. A wrapped multi-line group omits the
+single-line pivot; if all text still cannot fit, playback pauses for the full-text viewer.
 
 Examples at 300 WPM with Smart Speed enabled, ramp off and default pause settings:
 
@@ -68,7 +97,8 @@ those navigation heuristics do not change Speeedy’s punctuation timing.
    Replace the plugin directory with the ZIP’s single `fastreader.koplugin/` root.
 3. Restart KOReader and open a book. Use **Tools → More tools → FastReader → Start/Stop RSVP**,
    or your existing **RSVP Reading** gesture/Bookshelf shortcut.
-4. Tap to pause, then **Settings → Reading profiles → Speeedy + Smart Speed**.
+4. Tap to pause, then **Settings → Reading profiles → E-ink comfort · groups of two**
+   for grouped reading, or **Speeedy + Smart Speed** for single words.
    This profile preserves your existing base WPM and typeface. **Speeedy factory timing**
    explicitly resets base WPM to 300 and turns Smart Speed off.
 5. **Speeedy timing** contains the original timing controls. **Constant timing** bypasses
@@ -78,8 +108,8 @@ those navigation heuristics do not change Speeedy’s punctuation timing.
 This replaces FastReader; do not keep a duplicate plugin installation. Existing speed,
 font and group preferences are retained on upgrade. New installations default to 300 WPM
 with Smart Speed off, matching Speeedy’s timing defaults. The native interface deliberately
-keeps focused playback enabled and ORP restricted to single words; it does not copy the
-browser’s layout, colors, sound or font pixel sizes.
+keeps focused playback enabled. Browser audio, Bionic Reading and dialogue/aside colors
+are not part of this port; native font sizes and extraction remain KOReader’s.
 
 ## Controls and native integration
 
@@ -117,6 +147,7 @@ Lua 5.1/LuaJIT; KOReader 2026.07.1. No Node runtime is required on the reader.
 
 ```sh
 node tests/reference/generate.mjs --check   # Node 24+; original TS engine
+node tests/reference/generate-orp.mjs --check
 make check-all KOREADER_DIR=/path/to/koreader
 make test LUA=lua5.1
 make integration KOREADER_DIR=/path/to/koreader \
@@ -125,7 +156,7 @@ make integration-coverage KOREADER_DIR=/path/to/koreader
 ```
 
 Use `SDL_VIDEO_DRIVER=dummy SDL_AUDIODRIVER=dummy` for headless checks. The native suite
-loads real providers/widgets and the extracted release ZIP. Reference fixtures cover 246
+loads real providers/widgets and the extracted release ZIP. Reference fixtures cover 256 timing and 138 ORP
 original-engine cases; see [testing.md](docs/testing.md) and [AGENTS.md](AGENTS.md).
 `FASTREADER_QA_DIR` exports native screenshots; use public-domain fixtures for documentation.
 

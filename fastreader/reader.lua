@@ -37,7 +37,7 @@ function Reader:showRSVPWord(current_word)
     if not self.rsvp_widget then
         self.rsvp_widget = RSVPWidget:new{ plugin = self }
         self.rsvp_widget:updateWord(self.words, self.current_word_index)
-        UIManager:show(self.rsvp_widget, "ui")
+        UIManager:show(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui")
         return
     end
     if self.rsvp_widget.dimen.w ~= Screen:getWidth()
@@ -46,13 +46,13 @@ function Reader:showRSVPWord(current_word)
     end
     self.rsvp_widget:updateWord(self.words, self.current_word_index)
     self.frames_since_clean = (self.frames_since_clean or 0) + 1
-    local mode = self.refresh_mode
+    local mode = self.refresh_mode == "partial" and "[partial]" or self.refresh_mode
     if self.paused then mode = "ui"
     elseif self.cleanup_every > 0 and self.frames_since_clean >= self.cleanup_every then
         mode = "flashui"
         self.frames_since_clean = 0
     end
-    UIManager:setDirty(self.rsvp_widget, mode, self.rsvp_widget.box_dimen)
+    UIManager:setDirty(self.rsvp_widget, mode, self.rsvp_widget.refresh_dimen)
 end
 
 function Reader:onSetDimensions(dimen)
@@ -96,7 +96,7 @@ function Reader:pauseRSVP()
     self:cancelTick()
     self:hidePositionIndicator()
     self:updateLastReadPosition()
-    if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
+    if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui") end
 end
 
 function Reader:resumeRSVP()
@@ -130,7 +130,7 @@ function Reader:resumeRSVP()
         self:showRSVPWord(self.words[self.current_word_index])
         self:scheduleTick()
     end
-    if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
+    if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui") end
 end
 
 function Reader:togglePause()
@@ -162,7 +162,7 @@ function Reader:changeSpeed(delta)
     self.rsvp_speed = math.max(50, math.min(1600, self.rsvp_speed + delta))
     self:saveSettings()
     if self.rsvp_enabled then
-        if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
+        if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui") end
         self:scheduleTick()
     end
 end

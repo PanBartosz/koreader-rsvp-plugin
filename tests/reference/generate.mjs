@@ -83,7 +83,7 @@ try {
                 { speedRampEnabled: true, speedRampTarget: 500, smartSpeed }, index);
         }
     }
-    for (const chunkSize of [2, 3]) {
+    for (const chunkSize of [2, 3, 4, 5]) {
         for (const text of ['i przeciwieństwo.', 'przeciwieństwo i word.', 'word. next paragraph',
             'word word). third', 'previous.\n\ni longword word.']) {
             capture(`group ${chunkSize}: ${text}`, text,

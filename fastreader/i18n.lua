@@ -1,6 +1,27 @@
 -- Keep KOReader translations when available; provide the fork's Polish strings locally.
 local gettext = require("gettext")
 local polish = {
+    ["Recognition point (whole group)"] = "Punkt rozpoznania (cała grupa)",
+    ["One Speeedy recognition point for the whole group, including multiple words."] =
+        "Jeden punkt rozpoznania Speeedy dla całej grupy, również kilku słów.",
+    ["Pivot position"] = "Pozycja wyróżnionej litery",
+    ["Early"] = "Wcześniejsza", ["Balanced"] = "Standardowa", ["Late"] = "Późniejsza",
+    ["Pivot offset (%)"] = "Przesunięcie punktu (%)",
+    ["Pivot highlight color"] = "Kolor wyróżnionej litery",
+    ["Speeedy red"] = "Czerwień Speeedy", ["Black"] = "Czarny", ["Blue"] = "Niebieski",
+    ["Peripheral context"] = "Kontekst wokół grupy",
+    ["Context words each side"] = "Słowa kontekstu po każdej stronie",
+    ["Context words each side: %1"] = "Słowa kontekstu po każdej stronie: %1",
+    ["Number of context words outside each side of the group (1-3)"] =
+        "Liczba słów kontekstu przed grupą i po niej (1–3)",
+    ["Previous and following words are context only; they are not part of the active group."] =
+        "Poprzednie i następne słowa są tylko kontekstem, poza aktywną grupą.",
+    ["Fast DU · monochrome pivot"] = "Szybko (DU) · czarny punkt",
+    ["Color / quality · slower"] = "Kolor / jakość · wolniej",
+    ["DU/A2 show a bold black pivot. Color / quality uses the selected color on a color screen and may refresh more slowly."] =
+        "DU/A2 wyróżniają literę pogrubieniem na czarno. Kolor / jakość używa wybranego koloru na ekranie kolorowym i może odświeżać wolniej.",
+    ["The group, focus marker and optional peripheral context remain. Tap to pause and show controls."] =
+        "Pozostaje grupa, punkt skupienia i opcjonalny kontekst. Dotknij ekranu, aby zatrzymać i pokazać przyciski.",
     ["Smart Speed"] = "Smart Speed",
     ["Speeedy + Smart Speed"] = "Speeedy + Smart Speed",
     ["Speeedy factory timing"] = "Fabryczne tempo Speeedy",

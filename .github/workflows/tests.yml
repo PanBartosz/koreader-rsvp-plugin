@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: '24'
       - name: Check pinned Speeedy sources and regenerate reference durations
-        run: node tests/reference/generate.mjs --check
+        run: |
+          node tests/reference/generate.mjs --check
+          node tests/reference/generate-orp.mjs --check
 
   unit:
     runs-on: ubuntu-latest

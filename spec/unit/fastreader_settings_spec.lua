@@ -97,8 +97,8 @@ describe("FastReader settings #unit", function()
         end)
     end
 
-    for _, entry in ipairs({ { name = "preview", index = 5, min = 1, max = 10,
-        value = 8, key = "words_preview_count" },
+    for _, entry in ipairs({ { name = "preview", index = 5, min = 1, max = 3,
+        value = 2, key = "peripheral_context_count" },
         { name = "speed", index = 6, min = 50, max = 1600,
             value = 625, key = "rsvp_speed" } }) do
         local config = entry
@@ -155,8 +155,8 @@ describe("FastReader settings #unit", function()
         first:advance(0.24)
         assert.are.equal(2, first.plugin.current_word_index)
         assert.are.equal(1, second.plugin.current_word_index)
-        assert.are.equal("reader", first:paint()[1].text)
-        assert.are.equal("second", second:paint()[1].text)
+        assert.are.equal("reader", first:paintedWord())
+        assert.are.equal("second", second:paintedWord())
         first.plugin:stopRSVP()
         assert.is_false(first.plugin.rsvp_enabled)
         assert.is_true(second.plugin.rsvp_enabled)

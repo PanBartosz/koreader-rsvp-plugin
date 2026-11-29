@@ -241,7 +241,7 @@ describe("FastReader KOReader integration #integration", function()
                 finally(function() bb:free() end)
                 bb:fill(Blitbuffer.COLOR_WHITE)
                 widget:paintTo(bb, 0, 0)
-                local box = widget.box_dimen
+                local box = widget.refresh_dimen
                 assert.are.equal(255, bb:getPixel(box.x, box.y).a)
                 local ink = 0
                 -- Exclude fixation ticks as well as the border: only text can
@@ -514,7 +514,7 @@ describe("FastReader KOReader integration #integration", function()
                     Blitbuffer.TYPE_BB8)
                 finally(function() bb:free() end)
                 widget:paintTo(bb, 0, 0)
-                local box = widget.box_dimen
+                local box = widget.refresh_dimen
                 local outside_ink = 0
                 for y = 0, bb:getHeight() - 1 do
                     if y < box.y or y >= box.y + box.h then
@@ -635,6 +635,89 @@ describe("FastReader KOReader integration #integration", function()
                         .. "/" .. kind .. "-settings.png"
                     Screen.bb:writePNG(image_path)
                     plugin.player_menu.close_callback()
+                end
+            end)
+
+            it("renders grouped ORP with real color pixels and a fixed pivot on pause", function()
+                local old_color = Screen.isColorEnabled
+                Screen.isColorEnabled = function() return true end
+                finally(function() Screen.isColorEnabled = old_color end)
+                plugin.chunk_size = 2
+                plugin.refresh_mode = "partial"
+                start()
+                local widget = plugin.rsvp_widget
+                assert.is_true(widget.dithered)
+                assert.are.equal(2, plugin.chunk_end)
+                assert.are.equal(table.concat(plugin.words, " ", 1, 2), widget.display_text)
+                for _, size in ipairs({{600, 800}, {800, 600}}) do
+                    widget:handleResize({w = size[1], h = size[2]})
+                    widget:updateWord(plugin.words, plugin.current_word_index)
+                    plugin.paused = false
+                    local bb = Blitbuffer.new(size[1], size[2], Blitbuffer.TYPE_BBRGB32)
+                    finally(function() bb:free() end)
+                    widget:paintTo(bb, 0, 0)
+                    assert.is_nil(widget.wrapped)
+                    local red, black = 0, 0
+                    for y = widget.box_dimen.y, widget.box_dimen.y + widget.box_dimen.h - 1 do
+                        for x = widget.box_dimen.x, widget.box_dimen.x + widget.box_dimen.w - 1 do
+                            local pixel = bb:getPixel(x, y)
+                            if pixel:getR() > pixel:getG() + 50
+                                and y >= widget.box_dimen.y + Screen:scaleBySize(25)
+                                and y < widget.box_dimen.y + widget.box_dimen.h
+                                    - Screen:scaleBySize(25) then red = red + 1 end
+                            if pixel:getR() < 80 and pixel:getG() < 80 then black = black + 1 end
+                        end
+                    end
+                    assert.is_true(widget:usesColor())
+                    assert.is_true(red > 20, "red=" .. red .. " pivot=" .. plugin.pivot_color)
+                    assert.is_true(black > 20)
+                    local x = widget.focus_x
+                    local qa = os.getenv("FASTREADER_QA_DIR")
+                    if qa then
+                        bb:writePNG(qa .. "/" .. kind .. "-group-color-" .. size[1] .. ".png")
+                    end
+                    plugin:pauseRSVP()
+                    widget:paintTo(bb, 0, 0)
+                    assert.are.equal(x, widget.focus_x)
+                    assert.are.equal(2, widget.display_end)
+                end
+            end)
+
+            it("quality groups do not advance the global page-flash counter", function()
+                local count, rate = UIManager.refresh_count, UIManager.FULL_REFRESH_COUNT
+                finally(function()
+                    UIManager.refresh_count, UIManager.FULL_REFRESH_COUNT = count, rate
+                end)
+                UIManager.refresh_count, UIManager.FULL_REFRESH_COUNT = 0, 2
+                plugin.refresh_mode = "partial"
+                plugin.chunk_size = 2
+                start()
+                UIManager:forceRePaint()
+                local baseline = UIManager.refresh_count
+                for _ = 1, 6 do
+                    plugin:rsvpTick()
+                    assert.are.equal("[partial]", UIManager._refresh_stack[1].mode)
+                    UIManager:forceRePaint()
+                    assert.are.equal(baseline, UIManager.refresh_count)
+                end
+            end)
+
+            it("keeps five words and their complete dwell when fitting fonts", function()
+                plugin.chunk_size = 5
+                plugin.font_size = 60
+                plugin.rsvp_speed = 300
+                start()
+                assert.are.equal(5, plugin.chunk_end)
+                assert.are.equal(table.concat(plugin.words, " ", 1, 5),
+                    plugin.rsvp_widget.display_text)
+                if not plugin.paused then
+                    advance(0.99)
+                    assert.are.equal(1, plugin.current_word_index)
+                    advance(0.01)
+                    assert.are.equal(6, plugin.current_word_index)
+                else
+                    assert.is_true(plugin.rsvp_widget.overflow)
+                    assert.is_nil(plugin.rsvp_timer)
                 end
             end)
 

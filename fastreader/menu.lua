@@ -86,7 +86,6 @@ function Menu:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     self.ovp_alignment_enabled = not self.ovp_alignment_enabled
-                    if self.ovp_alignment_enabled then self.chunk_size = 1 end
                     self:saveSettings()
 
                     if self.ovp_alignment_enabled then
@@ -101,40 +100,39 @@ function Menu:addToMainMenu(menu_items)
                         })
                     end
                 end,
-                help_text = _("Aligns one word at a time to its recognition point. Enabling this selects " ..
-                    "one-word reading; choosing a group disables alignment."),
+                help_text = _("One Speeedy recognition point for the whole group, including multiple words."),
             },
             {
                 text_func = function()
-                    return T(_("Preview Words: %1"), self.words_preview_count)
+                    return T(_("Context words each side: %1"), self.peripheral_context_count)
                 end,
                 keep_menu_open = true,
                 callback = function(touchmenu_instance)
                     local SpinWidget = require("ui/widget/spinwidget")
                     local spin_widget = SpinWidget:new{
-                        title_text = _("RSVP Preview Words"),
-                        info_text = _("Number of words to show in RSVP widget (1-10)"),
+                        title_text = _("Peripheral context"),
+                        info_text = _("Number of context words outside each side of the group (1-3)"),
                         width = math.floor(Screen:getWidth() * 0.6),
-                        value = self.words_preview_count,
+                        value = self.peripheral_context_count,
                         value_min = 1,
-                        value_max = 10,
+                        value_max = 3,
                         value_step = 1,
                         value_hold_step = 2,
-                        default_value = 3,
+                        default_value = 1,
                         unit = _("words"),
                         callback = function(spin)
-                            self.words_preview_count = spin.value
+                            self.peripheral_context_count = spin.value
                             self:saveSettings()
                             touchmenu_instance:updateItems()
                             UIManager:show(InfoMessage:new{
-                                text = T(_("Preview words set to %1"), self.words_preview_count),
+                                text = T(_("Context words each side: %1"), self.peripheral_context_count),
                                 timeout = 2,
                             })
                         end
                     }
                     UIManager:show(spin_widget)
                 end,
-                help_text = _("Controls how many words are shown in the RSVP widget. The current word is highlighted, upcoming words are dimmed."),
+                help_text = _("Previous and following words are context only; they are not part of the active group."),
             },
             {
                 text = _("RSVP Speed"),
@@ -262,7 +260,7 @@ local function update(self)
         self.rsvp_widget:freeWidgets()
         self.rsvp_widget:updateDimensions()
         self:showRSVPWord(self.words[self.current_word_index])
-        UIManager:setDirty(self.rsvp_widget, "ui")
+        UIManager:setDirty(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui")
     end
 end
 
@@ -311,7 +309,7 @@ function Menu:comfortItems()
     return {
         { text = _("Reading profiles"), sub_item_table = profiles,
             help_text = _("Speeedy factory timing resets to 300 WPM with Smart Speed off. Other profiles keep your WPM.") },
-        number(self, _("Words per group"), "chunk_size", 1, 3),
+        number(self, _("Words per group"), "chunk_size", 1, 5),
         { text = _("Smart Speed"), checked_func = function() return self.smart_speed end,
             callback = function()
                 self.smart_speed = not self.smart_speed
@@ -348,26 +346,36 @@ function Menu:comfortItems()
         } },
         { text = _("Hide controls while reading"), checked_func = function() return self.focus_mode end,
             callback = function() self.focus_mode = not self.focus_mode; update(self) end,
-            help_text = _("Only the word and focus marker remain. Tap anywhere to pause and show controls.") },
+            help_text = _("The group, focus marker and optional peripheral context remain. Tap to pause and show controls.") },
         { text = _("Typography"), sub_item_table = {
-            { text = _("Recognition point (one word)"),
+            { text = _("Recognition point (whole group)"),
                 checked_func = function() return self.ovp_alignment_enabled end,
                 callback = function()
                     self.ovp_alignment_enabled = not self.ovp_alignment_enabled
-                    if self.ovp_alignment_enabled then self.chunk_size = 1 end
                     update(self)
                 end },
+            choice(self, _("Pivot position"), "pivot_position", {
+                {"early", _("Early")}, {"balanced", _("Balanced")}, {"late", _("Late")},
+            }),
+            number(self, _("Pivot offset (%)"), "pivot_offset", -30, 30),
+            choice(self, _("Pivot highlight color"), "pivot_color", {
+                {"#e63946", _("Speeedy red")}, {"#000000", _("Black")},
+                {"#457b9d", _("Blue")},
+            }),
+            { text = _("Peripheral context"), checked_func = function() return self.peripheral_context end,
+                callback = function() self.peripheral_context = not self.peripheral_context; update(self) end },
+            number(self, _("Context words each side"), "peripheral_context_count", 1, 3),
             number(self, _("Text size"), "font_size", 20, 60),
             choice(self, _("Typeface"), "font_face", typefaces()),
             choice(self, _("Focus marker"), "focus_style", {
                 {"underline", _("Underline")}, {"guides", _("Guide ticks")}, {"none", _("None")},
             }),
         } },
-        { text = _("E-ink refresh"), sub_item_table = {
+        { text = _("E-ink refresh"), help_text = _("DU/A2 show a bold black pivot. Color / quality uses the selected color on a color screen and may refresh more slowly."), sub_item_table = {
             choice(self, _("Refresh mode"), "refresh_mode", {
-                {"fast", _("Fast (DU on Libra Colour)")},
+                {"fast", _("Fast DU · monochrome pivot")},
                 {"a2", _("A2 · experimental, more ghosting")},
-                {"partial", _("Quality · slower")},
+                {"partial", _("Color / quality · slower")},
             }),
             number(self, _("Clean every N groups (0 = off)"), "cleanup_every", 0, 100),
             { text = _("Clean screen now"), callback = function()
@@ -398,7 +406,7 @@ function Menu:showPlayerSettings()
         close_callback = function()
             UIManager:close(menu)
             self.player_menu = nil
-            if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
+            if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, self.rsvp_widget.dithered and "[partial]" or "ui") end
         end,
     }
     self.player_menu = menu

@@ -1,4 +1,4 @@
-# Speeedy timing port (RC3)
+# Speeedy timing and ORP port (RC4)
 
 The reference is [sami-29/speeedy at 028caa2d41eebb8c54309e4eebfb06f253ccc9f9](https://github.com/sami-29/speeedy/tree/028caa2d41eebb8c54309e4eebfb06f253ccc9f9),
 reviewed 29 November 2026. RC3 replaces the independent RC2 heuristics with a Lua port.
@@ -43,7 +43,7 @@ letters/numbers count as two UTF-16 units, as in JS. The helper is pure Lua at r
 
 The checked reference TypeScript files are unmodified upstream files. `SOURCE.json`
 records their source commit, Git blob hashes and SHA-256. `tests/reference/generate.mjs`
-loads the actual `RSVPEngine`, intercepts its scheduled timeout and saves 246 expected
+loads the actual `RSVPEngine`, intercepts its scheduled timeout and saves 256 expected
 cases. It does not reimplement the duration formula. LuaJIT and Lua 5.1 execute the port
 against these fixtures; tolerance is one millionth of a millisecond.
 
@@ -60,11 +60,35 @@ about calculated duration for identical words and context, not identical whole-b
 The optional ramp position is local to the native reading stream, saved with its cursor;
 we do not invent a full-book word offset. E-ink rendering latency is outside the formula.
 
-## Interface choices retained explicitly
+## Group recognition point
 
-Focused playback stays enabled, controls appear on pause, and ORP is limited to single
-words. The browser’s colors/audio/font sizes are not timing defaults and are not copied.
-The separate Constant timing comparison mode bypasses all modifiers. Group sizes are
-bounded by screen fit so text is never hidden or timed without being displayed.
+RC4 also ports `computeOrp` and `findPivotInOriginal`. Groups contain 1–5 consecutive
+available tokens, joined with spaces. The combined Letter/Number UTF-16 length selects
+zero-based pivot 0 for length ≤1, 1 for ≤5, 2 for ≤9, otherwise 3. Early/Late shifts it
+using the upstream bounds. The source algorithm maps back to the original text and retains
+combining marks inside the core. Its short-astral fallback is preserved too.
+
+`generate-orp.mjs` calls the unmodified original function for 138 comparison cases;
+these cover every boundary, positions, multiword groups, punctuation, Unicode marks
+and astral characters. Node is still a development dependency only.
+
+## Native display boundary
+
+A single group pivot is regular-sized, bold, and red `#e63946` on a color-enabled display
+in Color / quality mode. DU/A2 use a bold black pivot because their waveforms are
+monochrome. Guides and peripheral context are independently configurable. Pivot glyphs
+use native TextWidget shaping rendered to a coverage mask and the RGB32 color blitter:
+plain TextWidget `fgcolor` reduces color to luminance, so it is not sufficient for red.
+
+The group retains its tokens as fonts shrink or text wraps. Multi-line overflow is a
+native safety boundary: no single-line ORP on wrapped text, and an oversized group pauses
+for inspection rather than skipping text. Unlike the browser’s pause display, the native
+player retains the complete group during pause. Peripheral context starts after the group,
+rather than repeating its second word. These display differences do not alter the source
+ORP or timing formulas. Native page boundaries may yield a shorter final group.
+
+Focused playback and native controls stay enabled. Browser Bionic Reading, dialogue/aside
+colors, audio, importer and CSS font sizes are not ported. The separate Constant timing
+mode bypasses timing modifiers. Physical panel latency is not measured by software parity.
 
 The source MIT permission notice is distributed in `docs/licenses/Speeedy-MIT.txt`.

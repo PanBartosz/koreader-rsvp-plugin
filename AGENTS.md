@@ -42,6 +42,7 @@ For every runtime change:
    report includes every production module, not only the small entry point.
 
 For changes to Speeedy timing, also run `node tests/reference/generate.mjs --check`.
+For grouping/ORP changes run `node tests/reference/generate-orp.mjs --check`.
 The reference sources are unmodified upstream files, pinned by commit and checksums
 in `tests/reference/speeedy/SOURCE.json`; generated duration fixtures are consumed by
 both Lua test interpreters. Do not update expected timings to match a divergent port.

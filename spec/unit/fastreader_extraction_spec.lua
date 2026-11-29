@@ -14,7 +14,7 @@ describe("FastReader extraction #unit", function()
         }}})
         assert.are.same({"Hello,", "world!", "日本語"}, h.plugin:extractWordsFromCurrentPage())
         h.plugin:startRSVP()
-        assert.are.equal("Hello,", h:paint()[1].text)
+        assert.are.equal("Hello,", h:paintedWord())
     end)
 
     it("selects the native screen range without drawing a highlight", function()
