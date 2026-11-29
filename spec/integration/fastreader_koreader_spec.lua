@@ -526,7 +526,14 @@ describe("FastReader KOReader integration #integration", function()
                 local GetText = require("gettext")
                 local saved_lang = GetText.current_lang
                 finally(function() GetText.current_lang = saved_lang end)
-                GetText.current_lang = "pl"
+                GetText.current_lang = os.getenv("FASTREADER_QA_LANG") or "pl"
+                for i, word in ipairs(plugin.words) do
+                    if word == "your" and plugin.words[i + 1] == "swords;" then
+                        plugin:seekWord(i)
+                        break
+                    end
+                end
+                local saved_screen = {w = Screen:getWidth(), h = Screen:getHeight()}
                 for _, size in ipairs({{600, 800}, {800, 600}}) do
                     local w, h = size[1], size[2]
                     widget:handleResize({w = w, h = h})
@@ -545,6 +552,16 @@ describe("FastReader KOReader integration #integration", function()
                     widget:paintTo(bb, 0, 0)
                     if qa then bb:writePNG(qa .. "/" .. kind .. "-play-" .. w .. ".png") end
                     plugin.paused = true
+                end
+                if os.getenv("FASTREADER_QA_DIR") then
+                    widget:handleResize(saved_screen)
+                    widget:updateWord(plugin.words, plugin.current_word_index)
+                    plugin:showPlayerSettings()
+                    UIManager:forceRePaint()
+                    local image_path = os.getenv("FASTREADER_QA_DIR")
+                        .. "/" .. kind .. "-settings.png"
+                    Screen.bb:writePNG(image_path)
+                    plugin.player_menu.close_callback()
                 end
             end)
 

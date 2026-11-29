@@ -9,6 +9,18 @@ second library, cloud service, account or separate ebook parser.
 KOReader 2026.07.1. Physical refresh quality, ghosting and button ergonomics need a device
 trial; a desktop framebuffer cannot establish those results.
 
+## Current interface
+
+<p>
+  <img src="docs/images/player.png" width="280" alt="FastReader playing a two-word group at 250 base WPM">
+  <img src="docs/images/context.png" width="280" alt="Paused FastReader showing selectable sentence context">
+  <img src="docs/images/settings.png" width="280" alt="FastReader profiles, pacing, typography and e-ink settings">
+</p>
+
+Actual KOReader 2026.07.1 captures of this release candidate, generated from the native
+integration tests. The sample is Shakespeare's public-domain *Romeo and Juliet*.
+The screen captures show layout; they do not simulate physical e-ink response or ghosting.
+
 ## What changed
 
 - Original punctuation and Unicode text are retained. Pauses account for clauses,

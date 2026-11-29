@@ -42,9 +42,9 @@ package:
 	@set -eu; staging=$$(mktemp -d); \
 		trap 'rm -rf "$$staging"' EXIT HUP INT TERM; \
 		mkdir "$$staging/fastreader.koplugin"; \
-		cp main.lua _meta.lua LICENSE README.md rsvp.gif settings.png \
+		cp main.lua _meta.lua LICENSE README.md AGENTS.md \
 			"$$staging/fastreader.koplugin/"; \
-		cp -R fastreader "$$staging/fastreader.koplugin/"; \
+		cp -R fastreader docs "$$staging/fastreader.koplugin/"; \
 		rm -f "$(PACKAGE)"; \
 		cd "$$staging" && $(PYTHON) -m zipfile -c "$(abspath $(PACKAGE))" fastreader.koplugin
 	@echo "Created $(PACKAGE)"

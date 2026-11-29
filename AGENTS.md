@@ -5,7 +5,9 @@
 - `main.lua`: KOReader entry point, initialization, dispatcher and input handlers.
 - `fastreader/reader.lua`: RSVP sessions, timers, page navigation and resume state.
 - `fastreader/widget.lua`: word layout, OVP alignment, clipping and widget cleanup.
-- `fastreader/text.lua`: crengine/MuPDF extraction and word normalization.
+- `fastreader/text.lua`: crengine/MuPDF extraction and native scroll-overlap detection.
+- `fastreader/pacing.lua`: Unicode token metadata, grouping, dwell and cursor fingerprints.
+- `fastreader/i18n.lua`: local Polish strings with KOReader gettext fallback.
 - `fastreader/settings.lua`: persisted settings keys, defaults and save/flush.
 - `fastreader/menu.lua`: reader-facing menu and setting dialogs.
 - `fastreader/position.lua`: position overlay and its hide timer.
