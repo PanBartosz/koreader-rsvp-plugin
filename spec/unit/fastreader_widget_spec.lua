@@ -34,7 +34,7 @@ describe("FastReader player #unit", function()
 
     it("shrinks a group to fit instead of hiding unread words", function()
         local h, widget = reader({ pages = { "first " .. string.rep("x", 70) .. " third" },
-            settings = {chunk_size = 3} })
+            settings = {chunk_size = 3, rsvp_speed = 250} })
         assert.are.equal(1, widget.display_end)
         assert.are.equal(1, h.plugin.chunk_end)
         assert.is.near(0.24, h.queue[1].at, 0.000001)
@@ -123,7 +123,7 @@ describe("FastReader player #unit", function()
     end)
 
     it("changes speed with buttons and swipes without creating duplicate timers", function()
-        local h, widget = reader({settings = {focus_mode = false}})
+        local h, widget = reader({settings = {focus_mode = false, rsvp_speed = 250}})
         widget:onTap(nil, {pos = {x = widget.speed_up.x + 1, y = widget.speed_up.y + 1}})
         assert.are.equal(260, h.plugin.rsvp_speed)
         widget:onSwipe(nil, {direction = "south"})

@@ -80,13 +80,14 @@ function Reader:startRSVP()
     self.rsvp_enabled, self.paused = true, false
     self.elapsed_words, self.frames_since_clean = 0, 0
     self.needs_reanchor = false
-    self.current_word_index = self:shouldResumeFromLastPosition() and self.last_word_index or 1
+    local resume = self:shouldResumeFromLastPosition()
+    self.current_word_index = resume and self.last_word_index or 1
+    self.elapsed_words = resume and (self.last_timing_index or self.current_word_index - 1) or 0
     self:showRSVPWord(self.words[self.current_word_index])
     if self.show_position_indicator and not self.focus_mode and self.current_word_index > 1 then
         self:showPositionIndicator()
     end
-    self:scheduleTick(self.start_delay > 0 and math.max(self.start_delay,
-        Pacing.duration(self.tokens, self.current_word_index, self.chunk_end, self, 0)) or nil)
+    self:scheduleTick()
 end
 
 function Reader:pauseRSVP()
@@ -125,7 +126,6 @@ function Reader:resumeRSVP()
         end
     end
     self.paused = false
-    self.elapsed_words = 0
     if not self.pending_resume_task then
         self:showRSVPWord(self.words[self.current_word_index])
         self:scheduleTick()
@@ -140,7 +140,9 @@ end
 function Reader:seekWord(index)
     if not self.rsvp_enabled or self.pending_resume_task then return end
     self:pauseRSVP()
-    self.current_word_index = math.max(1, math.min(#self.words, index))
+    local next_index = math.max(1, math.min(#self.words, index))
+    self.elapsed_words = math.max(0, self.elapsed_words + next_index - self.current_word_index)
+    self.current_word_index = next_index
     self:showRSVPWord(self.words[self.current_word_index])
     self:updateLastReadPosition()
 end
@@ -157,7 +159,7 @@ function Reader:nextSentence()
 end
 
 function Reader:changeSpeed(delta)
-    self.rsvp_speed = math.max(50, math.min(1000, self.rsvp_speed + delta))
+    self.rsvp_speed = math.max(50, math.min(1600, self.rsvp_speed + delta))
     self:saveSettings()
     if self.rsvp_enabled then
         if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
@@ -223,6 +225,9 @@ function Reader:shouldResumeFromLastPosition()
     if type(saved) == "table" then
         self.last_page_hash, self.last_word_index = saved.page, saved.index
         self.last_text_fingerprint = saved.fingerprint
+        local timing = saved.timing_index
+        self.last_timing_index = type(timing) == "number" and timing >= 0
+            and timing < math.huge and timing == math.floor(timing) and timing or nil
     end
     return self.last_page_hash == self:getCurrentPageHash()
         and type(self.last_word_index) == "number" and self.last_word_index > 1
@@ -241,7 +246,7 @@ function Reader:updateLastReadPosition()
     if self.ui.doc_settings then
         self.ui.doc_settings:saveSetting("fastreader_cursor", {
             page = self.last_page_hash, index = self.last_word_index,
-            fingerprint = self.last_text_fingerprint,
+            fingerprint = self.last_text_fingerprint, timing_index = self.elapsed_words,
         })
         self.ui.doc_settings:flush()
     end

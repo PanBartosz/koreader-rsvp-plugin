@@ -7,6 +7,8 @@
 - `fastreader/widget.lua`: word layout, OVP alignment, clipping and widget cleanup.
 - `fastreader/text.lua`: crengine/MuPDF extraction and native scroll-overlap detection.
 - `fastreader/pacing.lua`: Unicode token metadata, grouping, dwell and cursor fingerprints.
+- `fastreader/speeedy.lua`: MIT-licensed timing port of the pinned Speeedy engine.
+- `fastreader/speeedy_unicode.lua`: generated Unicode Letter/Number and lowercase data.
 - `fastreader/i18n.lua`: local Polish strings with KOReader gettext fallback.
 - `fastreader/settings.lua`: persisted settings keys, defaults and save/flush.
 - `fastreader/menu.lua`: reader-facing menu and setting dialogs.
@@ -38,6 +40,11 @@ For every runtime change:
    `make integration INTEGRATION_ARGS='--busted -- --busted=--shuffle --busted=--repeat=3'`.
 5. When changing module layout, run `make integration-coverage` and verify the
    report includes every production module, not only the small entry point.
+
+For changes to Speeedy timing, also run `node tests/reference/generate.mjs --check`.
+The reference sources are unmodified upstream files, pinned by commit and checksums
+in `tests/reference/speeedy/SOURCE.json`; generated duration fixtures are consumed by
+both Lua test interpreters. Do not update expected timings to match a divergent port.
 
 Keep isolated specs in `spec/unit`; they must load the real local module graph
 with a private cache per harness. Keep real KOReader specs in `spec/integration`.

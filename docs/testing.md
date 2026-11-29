@@ -182,15 +182,29 @@ Set `FASTREADER_QA_DIR` to an existing output directory to save native player sc
 Those captures check layout, not physical e-ink performance. The runtime and sources used
 for the release candidate are KOReader `9192014d8bd82a91dc1012473be0f238dedfdb54` (2026.07.1).
 
-## Focused playback and natural timing (RC2)
+## Speeedy timing parity (RC3)
 
-`spec/unit/fastreader_focus_spec.lua` covers independent timing weights, lexical length,
-short/common-word acceleration, numeric complexity, minimum exposure, saved preferences,
-ORP/group exclusion, hidden-control hit testing and rotation without losing the word.
-Native tests additionally check the blank framebuffer outside the focus band, real touch
-dispatch and adaptive short/long dwell using the actual UIManager scheduler. The native
-resize case checks word content immediately after rotation, before resume or a manual redraw.
+`tests/reference/speeedy/` contains the unmodified upstream engine and defaults, pinned
+by commit, Git blob IDs and SHA-256 in SOURCE.json. Run:
 
-Local RC2 validation uses `make check-all`, `make test LUA=lua5.1`, and the documented
-three shuffled native repeats: 113 unit cases, 58 native cases per run, including the
-extracted release ZIP. These checks remain separate from a physical e-ink trial.
+```sh
+node tests/reference/generate.mjs --check
+```
+
+Node 24+ strips the original TypeScript types. The generator captures actual scheduled
+delays, including groups, punctuation/aside/paragraph combinations, speed clamps and ramp
+indices. It uses the upstream whitespace fallback to compare identical tokens. The 246
+reference cases are checked against the production Lua timing code on both Lua runtimes.
+Node is a development dependency only. Unicode tables were generated with Node 26.13.1
+(Unicode 17.0); regenerate/check them with `tests/reference/generate-unicode.mjs`.
+
+The suite has 358 unit cases and 58 native cases. Speeedy configuration tests verify factory
+settings, the explicitly enabled Smart Speed profile, removal of RC2 hidden delays, and
+ramp position across pause, seek and same-book restart. Native tests retain provider-backed
+scheduling, hidden-control dispatch, pixel layout, rotation, saved settings and the installed
+ZIP. The pixel test scans the complete area outside the focus band and asserts the aggregate
+ink count once, avoiding a million assertion calls under LuaCov.
+
+Required RC3 commands: `make check-all`, `make test LUA=lua5.1`, three shuffled native
+repeats, `make integration-coverage` (new module layout), and the reference generator check.
+These checks are distinct from a physical e-ink trial.

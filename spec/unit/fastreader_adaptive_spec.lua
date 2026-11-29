@@ -12,15 +12,15 @@ describe("FastReader adaptive sessions #unit", function()
         assert.is_true(p.tokens[6].sentence_end)
     end)
 
-    it("presents real groups without swallowing a sentence boundary", function()
+    it("presents full groups with the Speeedy grouping rule", function()
         local h = Harness.new({ pages = { "One two. Three four five." },
             settings = { chunk_size = 3, adaptive_pacing = false } })
         local p = h.plugin
         p:startRSVP()
-        assert.are.equal(2, p.chunk_end)
-        assert.is.near(0.48, h.queue[1].at, 0.000001)
-        h:advance(0.48)
-        assert.are.equal(3, p.current_word_index)
+        assert.are.equal(3, p.chunk_end)
+        assert.is.near(0.6, h.queue[1].at, 0.000001)
+        h:advance(0.6)
+        assert.are.equal(4, p.current_word_index)
         assert.are.equal(5, p.chunk_end)
     end)
 

@@ -4,24 +4,32 @@ local DataStorage = require("datastorage")
 local Settings = {}
 
 Settings.defaults = {
-    tap_to_launch_enabled = false, rsvp_speed = 250, ovp_alignment_enabled = true,
+    tap_to_launch_enabled = false, rsvp_speed = 300, ovp_alignment_enabled = true,
     show_position_indicator = true, words_preview_count = 3,
     adaptive_pacing = true, chunk_size = 1, pause_strength = 1,
     warmup_words = 0, start_delay = 0, font_size = 32, font_face = "cfont",
-    focus_style = "underline", refresh_mode = "fast", cleanup_every = 0,
-    focus_mode = true, word_length_strength = 1, short_word_boost = 30,
-    number_strength = 1, clause_pause = 0.4, sentence_pause = 1,
-    paragraph_pause = 2, aside_pause = 0.15, minimum_word_ms = 120,
+    focus_style = "guides", refresh_mode = "fast", cleanup_every = 0,
+    focus_mode = true,
+    smart_speed = false, sentence_pause_multiplier = 2, paragraph_pause_multiplier = 1.8,
+    context_pause_on_close = true, comma_as_pause = false,
+    speed_ramp_enabled = false, speed_ramp_target = 500,
+    -- Inactive RC1/RC2 keys retained for compatibility, cleared on load/save.
+    word_length_strength = 0, short_word_boost = 0, number_strength = 0,
+    clause_pause = 0, sentence_pause = 0, paragraph_pause = 0, aside_pause = 0,
+    minimum_word_ms = 0,
 }
 local ranges = {
-    rsvp_speed = {50, 1000}, words_preview_count = {1, 10}, chunk_size = {1, 3},
+    rsvp_speed = {50, 1600}, words_preview_count = {1, 10}, chunk_size = {1, 3},
     pause_strength = {0, 3}, warmup_words = {0, 30}, start_delay = {0, 3},
     font_size = {20, 60}, cleanup_every = {0, 100},
+    sentence_pause_multiplier = {0, 5}, paragraph_pause_multiplier = {1, 5},
+    speed_ramp_target = {50, 1600},
     word_length_strength = {0, 3}, short_word_boost = {0, 50}, number_strength = {0, 3},
     clause_pause = {0, 3}, sentence_pause = {0, 5}, paragraph_pause = {0, 8},
     aside_pause = {0, 2}, minimum_word_ms = {0, 500},
 }
-local fractions = { pause_strength = true, start_delay = true, word_length_strength = true,
+local fractions = { sentence_pause_multiplier = true, paragraph_pause_multiplier = true,
+    pause_strength = true, start_delay = true, word_length_strength = true,
     number_strength = true, clause_pause = true, sentence_pause = true,
     paragraph_pause = true, aside_pause = true }
 local choices = {
@@ -31,6 +39,13 @@ local choices = {
     focus_style = { underline = true, guides = true, none = true },
     refresh_mode = { fast = true, a2 = true, partial = true },
 }
+
+local legacy_timing = {"pause_strength", "warmup_words", "start_delay", "word_length_strength",
+    "short_word_boost", "number_strength", "clause_pause", "sentence_pause", "paragraph_pause",
+    "aside_pause", "minimum_word_ms"}
+local function clearLegacy(self)
+    for _, key in ipairs(legacy_timing) do self[key] = 0 end
+end
 
 function Settings:load()
     self.settings_file = DataStorage:getSettingsDir() .. "/fastreader.lua"
@@ -46,10 +61,12 @@ function Settings:load()
         elseif choices[key] and not choices[key][value] then value = default end
         self[key] = value
     end
+    clearLegacy(self)
     if self.chunk_size > 1 then self.ovp_alignment_enabled = false end
 end
 
 function Settings:saveSettings()
+    clearLegacy(self)
     if self.chunk_size > 1 then self.ovp_alignment_enabled = false end
     if not self.settings then return end
     for key in pairs(Settings.defaults) do self.settings:saveSetting(key, self[key]) end
@@ -57,23 +74,19 @@ function Settings:saveSettings()
 end
 
 function Settings:applyProfile(name)
-    local profiles = {
-        comfort = { chunk_size = 2, adaptive_pacing = true, pause_strength = 1,
-            ovp_alignment_enabled = false,
-            warmup_words = 8, start_delay = 0.6, words_preview_count = 1,
-            refresh_mode = "fast", font_face = "cfont", focus_style = "underline" },
-        focus = { chunk_size = 1, adaptive_pacing = true, pause_strength = 1,
-            ovp_alignment_enabled = true,
-            warmup_words = 8, start_delay = 0.6, words_preview_count = 1, focus_mode = true,
-            word_length_strength = 1, short_word_boost = 30, number_strength = 1,
-            clause_pause = 0.4, sentence_pause = 1, paragraph_pause = 2,
-            aside_pause = 0.15, minimum_word_ms = 120,
-            refresh_mode = "fast", focus_style = "guides" },
-        constant = { chunk_size = 1, adaptive_pacing = false, warmup_words = 0,
-            ovp_alignment_enabled = true,
-            start_delay = 0, words_preview_count = 1, refresh_mode = "fast" },
-    }
-    for key, value in pairs(profiles[name] or {}) do self[key] = value end
+    if name ~= "focus" and name ~= "comfort" and name ~= "speeedy"
+        and name ~= "constant" then return end
+    -- Reset every active timing control together; no hidden carry-over from RC2.
+    self.smart_speed = name == "focus" or name == "comfort"
+    self.adaptive_pacing = name ~= "constant"
+    self.sentence_pause_multiplier, self.paragraph_pause_multiplier = 2, 1.8
+    self.context_pause_on_close, self.comma_as_pause = true, false
+    self.speed_ramp_enabled, self.speed_ramp_target = false, 500
+    self.chunk_size = name == "comfort" and 2 or 1
+    self.ovp_alignment_enabled = self.chunk_size == 1
+    self.focus_mode, self.focus_style = true, "guides"
+    self.words_preview_count, self.refresh_mode = 1, "fast"
+    if name == "speeedy" then self.rsvp_speed = 300 end
     self:saveSettings()
 end
 

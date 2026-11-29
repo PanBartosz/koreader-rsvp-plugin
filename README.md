@@ -1,177 +1,134 @@
-# FastReader — adaptive RSVP for KOReader
+# FastReader — Speeedy timing for KOReader
 
-An MIT-licensed fork of [Ivan Karpushchenko's FastReader](https://github.com/karpushchenko/koreader-rsvp-plugin),
-focused on comfortable e-ink reading and integration with the book already open in KOReader.
-It uses KOReader's document providers, page navigation and per-book sidecars. There is no
-second library, cloud service, account or separate ebook parser.
+An MIT-licensed fork of [Ivan Karpushchenko’s FastReader](https://github.com/karpushchenko/koreader-rsvp-plugin)
+with a focused e-ink player and a faithful port of the timing rules from
+[Speeedy](https://github.com/sami-29/speeedy). It reads the book already open in KOReader,
+using its native document providers and per-book sidecars.
 
-**2.0.0-rc.2 is a release candidate.** Native rendering and integration are tested on
-KOReader 2026.07.1. Physical refresh quality, ghosting and button ergonomics need a device
-trial; a desktop framebuffer cannot establish those results.
+**2.0.0-rc.3 is a release candidate.** The earlier RC2 timing heuristics have been replaced.
+Timing calculations are checked against the pinned original TypeScript engine, not just
+against a second implementation of our own formula. Physical e-ink response still needs
+a device trial; matching calculated durations does not make LCD and e-ink refresh identical.
 
 ## Current interface
 
 <p>
-  <img src="docs/images/player.png" width="280" alt="FastReader focused playback with one word and recognition-point guides">
-  <img src="docs/images/context.png" width="280" alt="Paused FastReader showing selectable sentence context">
-  <img src="docs/images/settings.png" width="280" alt="FastReader profiles, pacing, typography and e-ink settings">
+  <img src="docs/images/player.png" width="280" alt="Focused single-word reading with recognition-point guides">
+  <img src="docs/images/context.png" width="280" alt="Paused reading with selectable context and compact controls">
+  <img src="docs/images/settings.png" width="280" alt="Speeedy Smart Speed and timing settings in KOReader">
 </p>
 
-Actual KOReader 2026.07.1 captures of this release candidate, generated from the native
-integration tests. The sample is Shakespeare's public-domain *Romeo and Juliet*.
-The screen captures show layout; they do not simulate physical e-ink response or ghosting.
+Actual KOReader 2026.07.1 captures. The sample is Shakespeare’s public-domain *Romeo and Juliet*.
 
-## What changed
+## Timing
 
-- Focused playback shows only the word and fixation marker. Tap anywhere to pause and
-  reveal context, a compact toolbar, speed controls and settings. Hidden buttons have no
-  active touch targets. The word stays in the same place when controls appear.
-- Natural timing gradually lengthens words above five base characters. Short words and a
-  small explicit list of common Polish/English words can pass faster. Numbers receive an
-  additional delay that grows with digit count. Quotes, punctuation and combining accents
-  do not inflate word length. This is a heuristic, not a linguistic difficulty model.
-- **Adaptive timing** provides independent long-word, short/common-word, number, comma,
-  sentence, paragraph and closing-parenthesis controls. A configurable minimum exposure
-  defaults to 120 ms. This is a conservative default to try on e-ink, not hardware calibration.
-- Single-word recognition-point alignment and multiword groups are mutually exclusive.
-  Enabling alignment selects one word; choosing groups disables alignment and its marker.
-  Existing grouped preferences are migrated to centered groups.
-- Actual groups of 1–3 words advance together. Groups end at punctuation and shrink to
-  fit the available width. WPM describes the **base word rate**, not the final average
-  including pauses. Two words at 300 WPM take 400 ms with adaptive timing disabled.
-- Optional warm-up starts at two-thirds of the chosen rate and reaches it over the
-  configured number of words. Initial dwell gives you time to find the text.
-- Tap to pause, see nearby text and select an exact word. Rewind and Next navigate
-  sentence boundaries **within the current page**. Book returns to ordinary reading.
-- Page-forward buttons pause/play; page-back buttons rewind. Both left/right key groups
-  work. Swipe up/down adjusts WPM by 10; left/right navigates sentences.
-- Settings are available in the player. Sans, serif and monospace are built in;
-  Atkinson Hyperlegible Next, Literata and Bookerly appear if already installed.
-  No proprietary fonts are redistributed. Font size and fixation markers are adjustable.
-- Pause and restart persist a cursor in the book's `.sdr` metadata. Page identity and a
-  content fingerprint prevent reuse against a replaced or differently laid-out page.
-  Normal KOReader progress, highlights and library integrations remain in their usual places.
-- Rotation pauses playback and tries to match a short phrase after reflow. An ambiguous
-  match stays paused and asks you to check the context. Wake-up never starts playback.
-- The player updates only its focus band while playing. DU/fast is the default;
-  A2 is experimental, and a slower quality mode plus optional periodic cleanup are available.
-  These settings do not change KOReader's global refresh policy.
-- Timers are cancelled on exit; stale callbacks cannot advance another session. Extraction
-  exceptions stop reading instead of silently skipping a page. Scroll overlap is detected
-  using native text positions. The old one-character XPointer fallback is removed.
-- Polish player labels and settings are included; other languages use KOReader translations
-  where available, with English fallback.
+- **Speeedy factory timing:** 300 WPM, Smart Speed off, punctuation multiplier 2,
+  paragraph multiplier 1.8, closing-aside pause on, comma-as-sentence off, speed ramp off.
+- **Speeedy + Smart Speed:** the same timing controls with Smart Speed on. Short/common
+  words run at 130% of base speed; 6–7-character words at 90%; words of 8+ characters
+  at 75%. The original multilingual common-word list is retained. Numbers follow the
+  same rules as other tokens; there is no additional numeric delay.
+- With the default punctuation control, a period makes a token last **3×** as long,
+  a comma/semicolon/colon **1.8×**. A paragraph start multiplies its first token by 1.8;
+  a closing aside multiplies duration by 1.15. These factors combine, as in Speeedy.
+- No 120 ms minimum, per-letter extension curve, numeric bonus, extra initial dwell or
+  eight-word warm-up remains active. Old preference keys are retained but neutralized.
+- Optional speed ramp uses Speeedy’s 30-word linear change from base WPM to a target
+  (500 by default). Pause does not reset the ramp; the local stream index is saved with
+  the book cursor. It starts from the locally opened reading stream, not a whole-book
+  word index that KOReader’s page extractor does not provide.
+- Optional groups of 1–3 words use Speeedy’s first-word speed and last-word punctuation.
+  They may cross sentence boundaries. Groups shrink to fit so unread words are never
+  hidden or charged for. **ORP and groups are mutually exclusive:** enabling ORP selects
+  one word; choosing groups disables alignment and its marker.
+
+Examples at 300 WPM with Smart Speed enabled, ramp off and default pause settings:
+
+| Token/context | Exposure |
+| --- | --- |
+| `i`, `jest`, `123` | 154 ms |
+| `hello` | 200 ms |
+| `księga` (6 characters) | 222 ms |
+| `przeciwieństwo` (14 characters) | 267 ms |
+| `hello,` | 360 ms |
+| `hello.` | 600 ms |
+| `hello` at a new paragraph | 360 ms |
+| `(hello)` | 230 ms |
+
+See [port scope, exact rules and reference tests](docs/adaptive-timing.md). In particular,
+KOReader supplies native words and paragraph metadata; this is a timing port, not Speeedy’s
+browser document importer or `Intl.Segmenter`. Different source tokenization can yield
+other word sequences. Sentence navigation still uses the existing PL/EN abbreviation rules;
+those navigation heuristics do not change Speeedy’s punctuation timing.
 
 ## Install and start
 
-1. Download `fastreader.koplugin.zip` from this fork's
-   [Releases](https://github.com/PanBartosz/koreader-rsvp-plugin/releases).
-2. Exit KOReader and back up the existing `plugins/fastreader.koplugin` directory and
-   `settings/fastreader.lua`. Replace the plugin directory with the ZIP's single
-   `fastreader.koplugin/` directory. Existing preference keys are retained.
-3. Restart KOReader. Open a book, then **Tools → More tools → FastReader → Start/Stop RSVP**,
-   or use the existing **RSVP Reading** dispatcher action/assigned gesture.
-4. Tap anywhere to pause, then **Settings → Reading profiles → Focus** for single-word,
-   focused playback with adaptive timing. **E-ink comfort** selects centered two-word groups.
-   Profiles preserve your WPM; Focus also preserves your chosen typeface.
-5. Adjust **Settings → Adaptive timing** to tune each timing rule independently. Turn off
-   **Hide controls while reading** if you prefer persistent controls. The first tap in
-   focused playback always pauses; a second tap can activate a revealed control.
+1. Download `fastreader.koplugin.zip` from [this fork’s releases](https://github.com/PanBartosz/koreader-rsvp-plugin/releases).
+2. Exit KOReader and back up `plugins/fastreader.koplugin` and `settings/fastreader.lua`.
+   Replace the plugin directory with the ZIP’s single `fastreader.koplugin/` root.
+3. Restart KOReader and open a book. Use **Tools → More tools → FastReader → Start/Stop RSVP**,
+   or your existing **RSVP Reading** gesture/Bookshelf shortcut.
+4. Tap to pause, then **Settings → Reading profiles → Speeedy + Smart Speed**.
+   This profile preserves your existing base WPM and typeface. **Speeedy factory timing**
+   explicitly resets base WPM to 300 and turns Smart Speed off.
+5. **Speeedy timing** contains the original timing controls. **Constant timing** bypasses
+   all modifiers for comparison. **Hide controls while reading** restores persistent
+   controls if turned off.
 
-This is a replacement for FastReader, not an additional plugin: keep one installation with
-that folder name. Existing Bookshelf shortcuts and dispatcher bindings still work. This
-fork is not the upstream entry in ZenPM's catalog; use releases from **PanBartosz** for updates.
+This replaces FastReader; do not keep a duplicate plugin installation. Existing speed,
+font and group preferences are retained on upgrade. New installations default to 300 WPM
+with Smart Speed off, matching Speeedy’s timing defaults. The native interface deliberately
+keeps focused playback enabled and ORP restricted to single words; it does not copy the
+browser’s layout, colors, sound or font pixel sizes.
 
-## Controls
+## Controls and native integration
 
 | Input | Action |
 | --- | --- |
-| Tap the focus area | Pause / play |
-| Tap a word in paused context | Move to that word, remain paused |
-| Rewind / page-back / swipe left | Start of this sentence; again for the previous sentence |
-| Next / swipe right | Start of next sentence on this page |
-| Play / page-forward / Enter | Pause / play |
-| −10 / +10 / swipe down or up | Change base speed |
-| Settings (visible while paused) | Open settings, remain paused on return |
-| Top-left Book / Back / Menu | Close RSVP and return to normal reading |
-| Rotate / suspend | Pause; never resume silently |
+| Tap during focused playback | Pause and show controls; hidden buttons cannot activate |
+| Tap focus area while paused / Play / page-forward | Resume |
+| Tap a paused context word | Select that word, remain paused |
+| Rewind / page-back / swipe left | This sentence’s beginning; again for the preceding sentence |
+| Next / swipe right | Next sentence on the current native page |
+| −10 / +10 / swipe down or up | Change base WPM |
+| Settings (visible while paused) | Open settings; closing them leaves playback paused |
+| Top-left Book / Back / Menu | Return to normal reading |
+| Rotation / suspend | Pause; never resume silently |
 
-An unusually long token wraps. If it still does not fit, playback pauses and tapping the
-focus band opens the full text in KOReader's scrollable viewer. It is not silently skipped.
-The optional preview is available with persistent controls; focused playback hides it.
-Only the focus word/group advances the cursor.
+The word stays in the same place when controls appear, and remains visible after rotation.
+The player refreshes only the focus band during playback. Fast/DU is the default on Libra
+Colour; optional A2, quality refresh and periodic cleanup remain available separately.
+An exceptionally long token wraps; if still too large, reading pauses for a full-text viewer.
 
-## Reading profiles and limits
+Cursor state is saved on pause, exit and page transitions in the book’s `.sdr` metadata.
+Content fingerprints guard replaced/reflowed pages. Unknown extraction errors stop reading;
+scroll overlap uses native positions. Resume after ambiguous rotation asks for context review.
+Bookshelf, Bookends, normal KOReader progress/highlights and library synchronization stay in
+place. There is no extra library or cloud service. Settings remain global, cursors per book.
 
-**Comfort** uses two-word groups, adaptive pauses, eight warm-up words and a 0.6-second
-initial dwell. **Focus** uses one word, recognition-point guides, eight warm-up words,
-0.6-second initial dwell and the default adaptive weights. **Constant timing** disables
-adaptive timing (including the exposure floor) and warm-up for comparison. Existing speed,
-font and group size are retained on upgrade; focused playback is enabled by default.
-Select Focus to replace an existing grouped setup with the single-word experience.
-
-At 300 base WPM, after warm-up and without punctuation, the default settings give:
-
-| Example | Exposure |
-| --- | --- |
-| `i`, `jest` (short/common) | 154 ms |
-| `czyta` (5 characters) | 200 ms |
-| `księga` (6 characters) | 220 ms |
-| `przeciwieństwo` (14 characters) | 380 ms |
-| `123` (three digits) | 270 ms |
-| `czyta.` (sentence boundary) | 400 ms |
-
-The period adds one base-word duration (200 ms here). Paragraph pauses replace sentence
-pauses rather than adding both; closing-parenthesis pauses apply only when no stronger
-boundary is present. Groups sum the dwell of every displayed word and add their boundary
-pause once. No adaptive reading-speed or comprehension measurement is performed.
-See [timing research and decisions](docs/adaptive-timing.md) for exact rules and sources.
-
-Pacing is heuristic, including a small Polish/English abbreviation list. It does not perform
-linguistic parsing, OCR or comprehension analysis. Continuous unspaced CJK and complex mixed
-right-to-left text are not segmented into linguistic words. Text PDFs follow the provider's
-reading order; scanned PDFs require OCR elsewhere. Empty/image pages can be traversed;
-provider exceptions stop the session. Sentence controls and paused context cover the
-current extracted page; use ordinary reading to move farther back.
-
-The cursor is saved on pause, stop and page transitions, not every displayed word. A forced
-crash or power loss can lose the last unsaved portion. Layout/content changes that cannot
-be matched safely start at the current page, with review requested for rotation. Settings
-are global, cursors are per book. No synchronization service is added by this plugin.
-
-## Why these features
-
-The current focused screen and short/common-word acceleration are informed by source
-inspection of [Speeedy](https://github.com/sami-29/speeedy). The Lua implementation is
-independent, with a gradual length curve, digit-sensitive delays and an exposure floor.
-The earlier research covered adjustable pauses and chunking from
-[SwiftRead](https://swiftread.helpscoutdocs.com/article/108-syncing-importing-your-legacy-extension-settings)
-and [Spreeder](https://helpdesk.ereflect.com/portal/en/kb/articles/advanced-settings),
-context and rewind from [FlowRead](https://github.com/ankitchouhan1020/flowread), and the
-page/context controls of [RSVPNano](https://github.com/ionutdecebal/rsvpnano).
-Their device/display assumptions differ. This fork keeps the original KOReader integration
-and implements its own pacing and player; it does not promise higher comprehension at a
-particular WPM. On Libra Colour, KOReader already maps fast refresh to DU: A2 is an option
-to compare on hardware, not a universal fix.
+Sentence controls/context cover the current extracted page. PDFs use provider reading order;
+scanned PDFs need OCR elsewhere. Unspaced CJK is not newly segmented into words. Forced
+power loss can lose the last unsaved portion of the cursor. No comprehension measurement
+or guarantee of comfort at a particular WPM is made.
 
 ## Development and validation
 
-Lua 5.1 and LuaJIT are supported. Runtime modules are loaded eagerly before KOReader's
-PluginLoader restores its search path. There are no added runtime dependencies.
+Lua 5.1/LuaJIT; KOReader 2026.07.1. No Node runtime is required on the reader.
 
 ```sh
+node tests/reference/generate.mjs --check   # Node 24+; original TS engine
 make check-all KOREADER_DIR=/path/to/koreader
 make test LUA=lua5.1
 make integration KOREADER_DIR=/path/to/koreader \
   INTEGRATION_ARGS='--busted -- --busted=--shuffle --busted=--repeat=3'
 make integration-coverage KOREADER_DIR=/path/to/koreader
-make package-check KOREADER_DIR=/path/to/koreader
 ```
 
-Tests use Busted, LuaCov and real KOReader providers/widgets in an isolated native runtime,
-including the extracted release ZIP. See [testing.md](docs/testing.md) and [AGENTS.md](AGENTS.md).
-Run native checks with `SDL_VIDEO_DRIVER=dummy SDL_AUDIODRIVER=dummy` so they never open a window.
-Set `FASTREADER_QA_DIR` to an existing directory to export native player images during tests.
+Use `SDL_VIDEO_DRIVER=dummy SDL_AUDIODRIVER=dummy` for headless checks. The native suite
+loads real providers/widgets and the extracted release ZIP. Reference fixtures cover 246
+original-engine cases; see [testing.md](docs/testing.md) and [AGENTS.md](AGENTS.md).
+`FASTREADER_QA_DIR` exports native screenshots; use public-domain fixtures for documentation.
 
-The original MIT copyright is retained in [LICENSE](LICENSE). Changes in this fork are
-also available under the MIT license.
+Original FastReader copyright is retained in [LICENSE](LICENSE). The port incorporates
+Speeedy’s MIT-licensed timing code and common-word list; its copyright and permission notice
+are included in [Speeedy-MIT.txt](docs/licenses/Speeedy-MIT.txt) and the installation ZIP.

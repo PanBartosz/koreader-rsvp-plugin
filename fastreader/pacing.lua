@@ -1,11 +1,6 @@
 -- Pure text/pacing policy. Durations are dwell times, never catch-up deadlines.
 local Pacing = {}
--- Small, explicit PL/EN function-word list, not a frequency model or difficulty score.
-local common = {}
-for word in ("a an the and or but for with from that this have has was were " ..
-    "i w z na jest się nie że do od o dla co jak ale za ze tego tej ten ta to"):gmatch("%S+") do
-    common[word] = true
-end
+local Speeedy = require("fastreader/speeedy")
 local nonword = {}
 for char in ("„“”‘’‚«»‹›…–—‑−·•。！？、，；：（）［］"):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
     nonword[char] = true
@@ -58,7 +53,9 @@ function Pacing.tokenize(text, paragraph_newline)
     local words, tokens = {}, {}
     for start, word, finish in text:gmatch("()(%S+)()") do
         local previous = tokens[#tokens]
+        local paragraph_start = false
         if previous and text:sub(previous.finish, start - 1):match(paragraph_newline and "\n" or "\n%s*\n") then
+            paragraph_start = true
             previous.paragraph_end = true
             previous.sentence_end = true
         end
@@ -67,11 +64,12 @@ function Pacing.tokenize(text, paragraph_newline)
         local sentence = tail:find("[!?]$") ~= nil or tail:find("…$", 1) ~= nil
         if tail:find("%.$") and not abbreviations[stem]
             and not tail:match("^%a%.$") then sentence = true end
-        local _, core, clean = Pacing.coreChars(word)
+        local length, common = Speeedy.wordInfo(word)
         local _, digits = word:gsub("%d", "")
         words[#words + 1] = word
         tokens[#tokens + 1] = {
-            text = word, finish = finish, length = #core, common = common[clean] == true,
+            text = word, finish = finish, length = length, common = common,
+            paragraph_start = paragraph_start, speeedy_aside = Speeedy.closesAside(word),
             sentence_end = sentence, paragraph_end = false,
             clause_end = tail:find("[,;:]$") ~= nil,
             number = digits > 0, digits = digits,
@@ -82,45 +80,14 @@ function Pacing.tokenize(text, paragraph_newline)
 end
 
 function Pacing.chunkEnd(tokens, start, size)
-    local finish = math.min(#tokens, start + size - 1)
-    for i = start, finish do
-        if tokens[i].sentence_end or tokens[i].clause_end then return i end
-    end
-    return finish
+    return math.min(#tokens, start + size - 1)
 end
 
 function Pacing.duration(tokens, first, last, options, elapsed_words)
-    local base = 60 / options.rsvp_speed
-    local duration = (last - first + 1) * base
-    if options.adaptive_pacing then
-        duration = 0
-        local strength = options.pause_strength or 1
-        for i = first, last do
-            local token = tokens[i]
-            local factor = 1
-            if not token.number and (token.common or token.length <= 3) then
-                factor = 1 / (1 + (options.short_word_boost or 30) / 100)
-            else
-                factor = factor + math.min(1, math.max(0, token.length - 5) * 0.1)
-                    * (options.word_length_strength or 1) * strength
-            end
-            if token.number then
-                factor = factor + (0.15 + math.min(0.75, ((token.digits or 1) - 1) * 0.1))
-                    * (options.number_strength or 1) * strength
-            end
-            duration = duration + math.max((options.minimum_word_ms or 120) / 1000, base * factor)
-        end
-        local tail = tokens[last]
-        local pause = 0
-        if tail.paragraph_end then pause = options.paragraph_pause or 2
-        elseif tail.sentence_end then pause = options.sentence_pause or 1
-        elseif tail.clause_end then pause = options.clause_pause or 0.4
-        elseif tail.aside_end then pause = options.aside_pause or 0.15 end
-        duration = duration + base * pause * strength
+    if options.adaptive_pacing == false then
+        return (last - first + 1) * 60 / options.rsvp_speed
     end
-    local ramp = options.warmup_words or 0
-    local factor = ramp > 0 and 1 + 0.5 * math.max(0, 1 - (elapsed_words or 0) / ramp) or 1
-    return duration * factor
+    return Speeedy.duration(tokens, first, last, options, elapsed_words)
 end
 
 function Pacing.sentenceStart(tokens, index, previous)

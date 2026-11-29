@@ -1,6 +1,31 @@
 -- Keep KOReader translations when available; provide the fork's Polish strings locally.
 local gettext = require("gettext")
 local polish = {
+    ["Smart Speed"] = "Smart Speed",
+    ["Speeedy + Smart Speed"] = "Speeedy + Smart Speed",
+    ["Speeedy factory timing"] = "Fabryczne tempo Speeedy",
+    ["Speeedy timing"] = "Rytm Speeedy",
+    ["Punctuation pause multiplier"] = "Mnożnik pauz interpunkcyjnych",
+    ["Paragraph multiplier"] = "Mnożnik początku akapitu",
+    ["Comma as sentence pause"] = "Przecinek jak koniec zdania",
+    ["Pause after closing aside"] = "Pauza po zamknięciu wtrącenia",
+    ["Speed ramp (30 words)"] = "Stopniowe przyspieszanie (30 słów)",
+    ["Ramp target WPM"] = "Docelowe tempo przyspieszania",
+    ["Speeedy factory timing resets to 300 WPM with Smart Speed off. Other profiles keep your WPM."] =
+        "Profil fabryczny ustawia 300 sł./min i wyłącza Smart Speed. Inne profile zachowują Twoje tempo.",
+    ["Speeedy rules: short/common words at 130% speed, 6–7 characters at 90%, " ..
+        "8 or more at 75%. Numbers use the same rules. Punctuation pauses are separate."] =
+        "Reguły Speeedy: krótkie/częste słowa przy 130% tempa, 6–7 znaków przy 90%, " ..
+        "od 8 znaków przy 75%. Liczby podlegają tym samym regułom. Pauzy są niezależne.",
+    ["Uses the Speeedy timing algorithm. " ..
+        "The punctuation multiplier scales extra time: default 2 means 3× for a period " ..
+        "and 1.8× for a comma. Paragraphs multiply the first word by 1.8; closing asides " ..
+        "multiply by 1.15. These factors stack. Smart Speed is optional. " ..
+        "No minimum exposure, numeric bonus or extra warm-up is added."] =
+        "Algorytm tempa Speeedy. Mnożnik pauz skaluje dodatkowy czas: domyślne 2 daje " ..
+        "3× czas przy kropce i 1,8× przy przecinku. Początek akapitu mnoży czas przez 1,8, " ..
+        "zamknięcie wtrącenia przez 1,15. Mnożniki łączą się. Smart Speed jest opcjonalne. " ..
+        "Bez minimalnej ekspozycji, premii dla liczb ani dodatkowej rozgrzewki.",
     ["‹ Book"] = "‹ Książka", ["Settings"] = "Ustawienia",
     ["%1 WPM"] = "%1 sł./min",
     ["Recognition point (one word)"] = "Punkt rozpoznania (jedno słowo)",
@@ -79,13 +104,13 @@ local polish = {
         "Page forward: pause / play. Page back: rewind sentence.\n" ..
         "Swipe up/down: ±10 WPM. Swipe left/right: previous/next sentence.\n" ..
         "Rotation and sleep pause playback. Settings also leave playback paused.\n" ..
-        "WPM is the base rate; punctuation and warm-up add reading time."] =
+        "WPM is the base rate; Speeedy word and punctuation rules determine the exposure time."] =
         "Dotknij ekranu, aby zatrzymać lub wznowić. Podczas pauzy możesz wskazać słowo.\n" ..
         "Cofnij / Dalej: zdania na bieżącej stronie. Książka: zwykłe czytanie.\n" ..
         "Przycisk następnej strony: pauza / czytanie. Poprzedniej: cofnij zdanie.\n" ..
         "Przesuń w górę/dół: ±10 sł./min. W lewo/prawo: poprzednie/następne zdanie.\n" ..
         "Obrót i uśpienie zatrzymują tekst. Wyjście z ustawień też pozostawia pauzę.\n" ..
-        "Tempo jest bazowe; interpunkcja i rozgrzewka wydłużają czas czytania.",
+        "Tempo jest bazowe; reguły słów i interpunkcji Speeedy wyznaczają czas ekspozycji.",
 }
 return function(message)
     if type(gettext) == "table" and (gettext.current_lang or ""):match("^pl") then

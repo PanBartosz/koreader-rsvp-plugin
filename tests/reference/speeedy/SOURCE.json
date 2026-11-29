@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/sami-29/speeedy",
+  "commit": "028caa2d41eebb8c54309e4eebfb06f253ccc9f9",
+  "files": {
+    "LICENSE": {
+      "sha256": "897e68e9d08b917830efdbbc28a860187b10407c8f879db45a9f122a905ac0a6",
+      "git_blob": "940f6b04825b00479394457b46f9819a1d83e5b7"
+    },
+    "defaults.ts": {
+      "sha256": "7d5a7fee80a34ee21d825c7617dc23dc7a849f8d3c06151f36605787202691ab",
+      "git_blob": "69d582378dd004ad3caa73819c0f3d4aab8b8713"
+    },
+    "rsvp-engine.ts": {
+      "sha256": "6595c91826c844f26516af001d7fa4cf4bd7838c46b80a6149fb7fe709ffa047",
+      "git_blob": "811fe90f6bc5f65f2024afecf345a17be76288c3"
+    },
+    "types.ts": {
+      "sha256": "dc544434accb1d91297eea2e9688d023f4e06a24cb792c56a419078dd97c929d",
+      "git_blob": "2b9c98bf137c398054b71cb6ad2404874d291cc9"
+    }
+  }
+}

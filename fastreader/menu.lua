@@ -152,10 +152,10 @@ function Menu:addToMainMenu(menu_items)
                                 width = math.floor(Screen:getWidth() * 0.6),
                                 value = self.rsvp_speed,
                                 value_min = 50,
-                                value_max = 1000,
+                                value_max = 1600,
                                 value_step = 25,
                                 value_hold_step = 100,
-                                default_value = 250,
+                                default_value = 300,
                                 unit = "WPM",
                                 callback = function(spin)
                                     self.rsvp_speed = spin.value
@@ -300,7 +300,8 @@ end
 function Menu:comfortItems()
     local profiles = {}
     for _, profile in ipairs({ {"comfort", _("E-ink comfort · groups of two")},
-        {"focus", _("Focus · one word")}, {"constant", _("Constant timing")} }) do
+        {"focus", _("Speeedy + Smart Speed")}, {"speeedy", _("Speeedy factory timing")},
+        {"constant", _("Constant timing")} }) do
         local key, name = profile[1], profile[2]
         profiles[#profiles + 1] = { text = name, callback = function()
             self:applyProfile(key)
@@ -309,30 +310,40 @@ function Menu:comfortItems()
     end
     return {
         { text = _("Reading profiles"), sub_item_table = profiles,
-            help_text = _("Profiles keep your WPM. Adaptive pauses reduce the average speed.") },
+            help_text = _("Speeedy factory timing resets to 300 WPM with Smart Speed off. Other profiles keep your WPM.") },
         number(self, _("Words per group"), "chunk_size", 1, 3),
-        { text = _("Adaptive pacing"), checked_func = function() return self.adaptive_pacing end,
-            callback = function() self.adaptive_pacing = not self.adaptive_pacing; update(self) end,
-            help_text = _("Long words and numbers get more time; short and common Polish/English words " ..
-                "can pass faster. Timing is heuristic, not a measure of comprehension.") },
-        { text = _("Adaptive timing"), sub_item_table = {
-            number(self, _("Long words"), "word_length_strength", 0, 3, 0.25),
-            number(self, _("Short/common word boost (%)"), "short_word_boost", 0, 50, 5),
-            number(self, _("Numbers"), "number_strength", 0, 3, 0.25),
-            number(self, _("Comma / semicolon pause"), "clause_pause", 0, 3, 0.1),
-            number(self, _("Sentence pause"), "sentence_pause", 0, 5, 0.25),
-            number(self, _("Paragraph pause"), "paragraph_pause", 0, 8, 0.25),
-            number(self, _("Closing parenthesis pause"), "aside_pause", 0, 2, 0.05),
-            number(self, _("Minimum word time (ms)"), "minimum_word_ms", 0, 500, 10),
-            number(self, _("Warm-up words"), "warmup_words", 0, 30),
-            number(self, _("Initial dwell (seconds)"), "start_delay", 0, 3, 0.1),
-            number(self, _("Overall extra-time strength"), "pause_strength", 0, 3, 0.25),
+        { text = _("Smart Speed"), checked_func = function() return self.smart_speed end,
+            callback = function()
+                self.smart_speed = not self.smart_speed
+                self.adaptive_pacing = true
+                update(self)
+            end,
+            help_text = _("Speeedy rules: short/common words at 130% speed, 6–7 characters at 90%, " ..
+                "8 or more at 75%. Numbers use the same rules. Punctuation pauses are separate.") },
+        { text = _("Speeedy timing"), sub_item_table = {
+            number(self, _("Punctuation pause multiplier"), "sentence_pause_multiplier", 0, 5, 0.1),
+            number(self, _("Paragraph multiplier"), "paragraph_pause_multiplier", 1, 5, 0.1),
+            { text = _("Comma as sentence pause"),
+                checked_func = function() return self.comma_as_pause end,
+                callback = function() self.comma_as_pause = not self.comma_as_pause; update(self) end },
+            { text = _("Pause after closing aside"),
+                checked_func = function() return self.context_pause_on_close end,
+                callback = function()
+                    self.context_pause_on_close = not self.context_pause_on_close; update(self)
+                end },
+            { text = _("Speed ramp (30 words)"),
+                checked_func = function() return self.speed_ramp_enabled end,
+                callback = function() self.speed_ramp_enabled = not self.speed_ramp_enabled; update(self) end },
+            number(self, _("Ramp target WPM"), "speed_ramp_target", 50, 1600, 10),
+            { text = _("Constant timing"),
+                checked_func = function() return not self.adaptive_pacing end,
+                callback = function() self.adaptive_pacing = not self.adaptive_pacing; update(self) end },
             { text = _("How timing works"), callback = function()
-                UIManager:show(InfoMessage:new{ text = _("Long-word and number values are weights: " ..
-                    "0 disables them, 1 is normal. Pause values add base-word durations. " ..
-                    "At 300 WPM, a sentence pause of 1 adds 200 ms. " ..
-                    "The minimum time limits very brief words on e-ink. " ..
-                    "Disable Adaptive pacing for strictly constant timing.") })
+                UIManager:show(InfoMessage:new{ text = _("Uses the Speeedy timing algorithm. " ..
+                    "The punctuation multiplier scales extra time: default 2 means 3× for a period " ..
+                    "and 1.8× for a comma. Paragraphs multiply the first word by 1.8; closing asides " ..
+                    "multiply by 1.15. These factors stack. Smart Speed is optional. " ..
+                    "No minimum exposure, numeric bonus or extra warm-up is added.") })
             end },
         } },
         { text = _("Hide controls while reading"), checked_func = function() return self.focus_mode end,
@@ -370,7 +381,7 @@ function Menu:comfortItems()
                 "Page forward: pause / play. Page back: rewind sentence.\n" ..
                 "Swipe up/down: ±10 WPM. Swipe left/right: previous/next sentence.\n" ..
                 "Rotation and sleep pause playback. Settings also leave playback paused.\n" ..
-                "WPM is the base rate; punctuation and warm-up add reading time.") })
+                "WPM is the base rate; Speeedy word and punctuation rules determine the exposure time.") })
         end },
     }
 end
@@ -379,7 +390,7 @@ function Menu:showPlayerSettings()
     self:pauseRSVP()
     local TouchMenu = require("ui/widget/touchmenu")
     local tab = { icon = "appbar.settings", text = _("FastReader") }
-    tab[1] = number(self, _("Base WPM"), "rsvp_speed", 50, 1000, 10)
+    tab[1] = number(self, _("Base WPM"), "rsvp_speed", 50, 1600, 10)
     for _, item in ipairs(Menu.comfortItems(self)) do tab[#tab + 1] = item end
     local menu
     menu = TouchMenu:new{

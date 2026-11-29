@@ -21,7 +21,7 @@ describe("FastReader focused playback #unit", function()
             w:onTap(nil, {pos = {x = rect.x + 2, y = rect.y + 2}})
             assert.is_true(p.paused)
             assert.is_true(p.rsvp_enabled)
-            assert.are.equal(250, p.rsvp_speed)
+            assert.are.equal(300, p.rsvp_speed)
             assert.is_nil(p.player_menu)
             assert.are.equal(0, #h.queue)
             p:stopRSVP()
@@ -94,71 +94,22 @@ describe("FastReader focused playback #unit", function()
     end)
 end)
 
-describe("FastReader natural timing #unit", function()
-    local Pacing = dofile("fastreader/pacing.lua")
-    local function duration(word, options)
-        local _, tokens = Pacing.tokenize(word)
-        local defaults = {adaptive_pacing = true, rsvp_speed = 300, pause_strength = 1,
-            word_length_strength = 1, short_word_boost = 30, number_strength = 1,
-            clause_pause = 0.4, sentence_pause = 1, paragraph_pause = 2, aside_pause = 0.15,
-            minimum_word_ms = 120}
-        for key, value in pairs(options or {}) do defaults[key] = value end
-        return Pacing.duration(tokens, 1, #tokens, defaults, 0)
-    end
-
-    it("uses lexical length, with gradually longer dwell and no quote penalty", function()
-        assert.is.near(0.2, duration("czyta"), 0.000001)
-        assert.is.near(duration("czyta"), duration("„czyta”"), 0.000001)
-        assert.is.near(0.22, duration("księga"), 0.000001)
-        assert.is_true(duration("przeciwieństwo") > duration("księga"))
-        assert.is_true(duration("przeciwieństwo") <= 0.4)
-    end)
-
-    it("can accelerate common Polish words without accelerating numbers", function()
-        assert.is.near(0.2 / 1.3, duration("jest"), 0.000001)
-        assert.is.near(0.2, duration("jest", {short_word_boost = 0}), 0.000001)
-        assert.is_true(duration("123") > 0.2)
-        assert.is_true(duration("123456") > duration("123"))
-    end)
-
-    it("keeps independent pause controls and a floor for short exposures", function()
-        assert.is.near(0.12, duration("i", {rsvp_speed = 1000}), 0.000001)
-        assert.is.near(0.2, duration("czyta.", {sentence_pause = 0}), 0.000001)
-        assert.is.near(0.6, duration("czyta.", {sentence_pause = 2}), 0.000001)
-        assert.is.near(0.2, duration("przeciwieństwo", {word_length_strength = 0}), 0.000001)
-        assert.is.near(0.23, duration("(czyta)"), 0.000001)
-        assert.is.near(0.2, duration("(czyta)", {aside_pause = 0}), 0.000001)
-    end)
-
-    it("sums every visible word's dwell and applies the boundary pause only once", function()
-        assert.is.near(duration("i") + duration("przeciwieństwo."),
-            duration("i przeciwieństwo."), 0.000001)
-        assert.is.near(0.12, duration("i przeciwieństwo.",
-            {adaptive_pacing = false, rsvp_speed = 1000}), 0.000001)
-    end)
-
-    it("does not count Polish combining accents or punctuation as extra letters", function()
-        local _, tokens = Pacing.tokenize("ŻE „księga” ksie\204\168ga")
-        assert.are.equal(2, tokens[1].length)
-        assert.is_true(tokens[1].common)
-        assert.are.equal(6, tokens[2].length)
-        assert.are.equal(6, tokens[3].length)
-    end)
-
-    it("preserves fractional timing preferences and disabling the focused screen", function()
+describe("FastReader Speeedy preference persistence #unit", function()
+    it("preserves fractional pause multipliers and saved false values", function()
         local h = require("support/koreader").new({settings = {
-            clause_pause = 0.4, aside_pause = 0.15, focus_mode = false,
-            short_word_boost = 500, minimum_word_ms = -10, word_length_strength = 0 / 0,
+            sentence_pause_multiplier = 1.2, paragraph_pause_multiplier = 1.8,
+            context_pause_on_close = false, focus_mode = false, smart_speed = true,
+            speed_ramp_target = 9000,
         }})
         local p = h.plugin
-        assert.are.equal(0.4, p.clause_pause)
-        assert.are.equal(0.15, p.aside_pause)
-        assert.are.equal(50, p.short_word_boost)
-        assert.are.equal(0, p.minimum_word_ms)
-        assert.are.equal(1, p.word_length_strength)
+        assert.are.equal(1.2, p.sentence_pause_multiplier)
+        assert.are.equal(1.8, p.paragraph_pause_multiplier)
+        assert.are.equal(1600, p.speed_ramp_target)
         p:saveSettings()
         local fresh = h:newPlugin()
-        assert.are.equal(0.15, fresh.aside_pause)
+        assert.are.equal(1.2, fresh.sentence_pause_multiplier)
         assert.is_false(fresh.focus_mode)
+        assert.is_false(fresh.context_pause_on_close)
+        assert.is_true(fresh.smart_speed)
     end)
 end)

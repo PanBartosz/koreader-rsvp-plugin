@@ -93,6 +93,7 @@ describe("FastReader KOReader integration #integration", function()
                 -- These legacy timer cases deliberately exercise the constant-rate profile.
                 -- Adaptive/group timing has separate provider-backed cases below.
                 plugin.adaptive_pacing = false
+                plugin.rsvp_speed = 250
                 UIManager:show(reader)
                 UIManager:_checkTasks()
             end)
@@ -514,13 +515,15 @@ describe("FastReader KOReader integration #integration", function()
                 finally(function() bb:free() end)
                 widget:paintTo(bb, 0, 0)
                 local box = widget.box_dimen
+                local outside_ink = 0
                 for y = 0, bb:getHeight() - 1 do
                     if y < box.y or y >= box.y + box.h then
                         for x = 0, bb:getWidth() - 1 do
-                            assert.are.equal(255, bb:getPixel(x, y).a)
+                            if bb:getPixel(x, y).a ~= 255 then outside_ink = outside_ink + 1 end
                         end
                     end
                 end
+                assert.are.equal(0, outside_ink)
                 local focus_x = widget.focus_x
                 local rect = widget.settings_button
                 local function tap()
@@ -545,6 +548,7 @@ describe("FastReader KOReader integration #integration", function()
 
             it("uses short and long word dwell with the real scheduler", function()
                 plugin.adaptive_pacing = true
+                plugin.smart_speed = true
                 plugin.rsvp_speed = 300
                 start()
                 local short, long

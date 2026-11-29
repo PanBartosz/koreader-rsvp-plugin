@@ -3,7 +3,7 @@ describe("FastReader settings #unit", function()
     it("settings: defaults and deferred touch registration", function()
         local h = Harness.new()
         local p = h.plugin
-        assert.are.equal(250, p.rsvp_speed)
+        assert.are.equal(300, p.rsvp_speed)
         assert.are.equal(3, p.words_preview_count)
         assert.are.equal(false, p.tap_to_launch_enabled)
         assert.are.equal(true, p.ovp_alignment_enabled)
@@ -99,7 +99,7 @@ describe("FastReader settings #unit", function()
 
     for _, entry in ipairs({ { name = "preview", index = 5, min = 1, max = 10,
         value = 8, key = "words_preview_count" },
-        { name = "speed", index = 6, min = 50, max = 1000,
+        { name = "speed", index = 6, min = 50, max = 1600,
             value = 625, key = "rsvp_speed" } }) do
         local config = entry
         it("menu: custom " .. config.name .. " updates settings and menu", function()
