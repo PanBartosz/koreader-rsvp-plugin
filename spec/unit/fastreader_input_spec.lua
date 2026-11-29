@@ -31,7 +31,7 @@ describe("FastReader input #unit", function()
         end)
     end
 
-    it("keys: previous word never moves before first word", function()
+    it("keys: sentence rewind pauses and never moves before first word", function()
         local h = Harness.new()
         h.plugin:startRSVP()
         h:advance(0.24)
@@ -40,7 +40,7 @@ describe("FastReader input #unit", function()
         assert.are.equal(1, h.plugin.rsvp_widget.current_index)
         h.plugin:onKeyPress(Harness.key("LPgBack"))
         assert.are.equal(1, h.plugin.current_word_index)
-        assert.are.equal(1, #h.queue)
+        assert.are.equal(0, #h.queue)
     end)
 
     it("keys: inactive and unknown keys propagate", function()

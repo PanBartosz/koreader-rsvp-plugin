@@ -70,7 +70,7 @@ describe("FastReader KOReader integration #integration", function()
             before_each(function()
                 UIManager:quit()
                 G_reader_settings:reset{
-                    document_metadata_folder = "dir",
+                    document_metadata_folder = "doc",
                     end_document_action = "nothing",
                     reader_footer_mode = 0,
                 }
@@ -90,6 +90,9 @@ describe("FastReader KOReader integration #integration", function()
                 if reader.rolling then reader.rolling:onGotoPage(10) end
                 if reader.paging then reader.paging:onGotoPage(1) end
                 plugin = reader.fastreader
+                -- These legacy timer cases deliberately exercise the constant-rate profile.
+                -- Adaptive/group timing has separate provider-backed cases below.
+                plugin.adaptive_pacing = false
                 UIManager:show(reader)
                 UIManager:_checkTasks()
             end)
@@ -151,6 +154,9 @@ describe("FastReader KOReader integration #integration", function()
                     document = DocumentRegistry:openDocument(file),
                 }
                 plugin = reader.fastreader
+                -- These legacy timer cases deliberately exercise the constant-rate profile.
+                -- Adaptive/group timing has separate provider-backed cases below.
+                plugin.adaptive_pacing = false
                 UIManager:show(reader)
                 local reloaded = plugin
                 assert.is_false(reloaded.show_position_indicator)
@@ -211,7 +217,7 @@ describe("FastReader KOReader integration #integration", function()
                 assert.are.equal(1, plugin.current_word_index)
             end)
 
-            it("launches from a provider text hit and stops on the next tap", function()
+            it("launches from a provider text hit and pauses on the next tap", function()
                 local gesture = find_text_tap()
                 plugin.tap_to_launch_enabled = true
                 UIManager:sendEvent(Event:new("Gesture", gesture))
@@ -220,8 +226,9 @@ describe("FastReader KOReader integration #integration", function()
                 UIManager:sendEvent(Event:new("Gesture", {
                     ges = "tap", pos = Geom:new{ x = 5, y = 5 },
                 }))
-                assert.is_false(plugin.rsvp_enabled)
-                assert.is_false(UIManager:isWidgetShown(widget))
+                assert.is_true(plugin.rsvp_enabled)
+                assert.is_true(plugin.paused)
+                assert.is_true(UIManager:isWidgetShown(widget))
             end)
 
             it("paints long Unicode words within the box using actual font metrics", function()
@@ -362,7 +369,7 @@ describe("FastReader KOReader integration #integration", function()
                     assert.is_true(has_task(plugin.pending_resume_task))
                     advance(0.1)
                     assert.is_true(plugin.rsvp_enabled)
-                    assert.are.equal(1, plugin.current_word_index)
+                    assert.are.equal(plugin.page_start_index, plugin.current_word_index)
                     assert.is_true(has_task(plugin.rsvp_timer))
                 end)
 
@@ -376,23 +383,34 @@ describe("FastReader KOReader integration #integration", function()
                     assert.is_nil(plugin.pending_resume_task)
                 end)
 
-                it("accepts the real string returned by the XPointer fallback", function()
+                it("uses the real XPointer API with two valid selection endpoints", function()
                     local selected = reader.document:getTextFromPositions(
-                        { x = 0, y = 0 }, { x = Screen:getWidth(), y = Screen:getHeight() }, true)
+                        {x = 0, y = 0}, {x = Screen:getWidth(), y = Screen:getHeight()}, true)
                     local raw = reader.document:getTextFromXPointers(
-                        selected.pos0, selected.pos0, false)
-                    assert.is.string(raw)
-                    assert.is.truthy(raw:match("%w"))
-                    -- Force only the primary selection to fail. The fallback
-                    -- still calls the real crengine method on a real XPointer.
+                        selected.pos0, selected.pos1, false)
                     local selection = stub(reader.document, "getTextFromPositions")
-                    local location = stub(reader.rolling, "getBookLocation")
-                    location.returns(selected.pos0)
-                    finally(function()
-                        selection:revert()
-                        location:revert()
-                    end)
-                    assert.are.same({ raw }, plugin:extractWordsFromCurrentPage())
+                    selection.returns({pos0 = selected.pos0, pos1 = selected.pos1})
+                    finally(function() selection:revert() end)
+                    local pacing = dofile("plugins/fastreader.koplugin/fastreader/pacing.lua")
+                    local expected = pacing.tokenize(raw, true)
+                    assert.is_true(#expected > 1)
+                    assert.are.same(expected, plugin:extractWordsFromCurrentPage())
+                end)
+
+                it("avoids repeating the native scroll overlap", function()
+                    reader:handleEvent(Event:new("SetViewMode", "scroll"))
+                    reader.view.page_overlap_enable = true
+                    start()
+                    plugin.current_word_index = #plugin.words
+                    advance(0.24)
+                    advance(0.1)
+                    assert.is_true(plugin.rsvp_enabled)
+                    assert.is_true(plugin.current_word_index > 1)
+                    assert.are.equal(plugin.page_start_index, plugin.current_word_index)
+                    local index = plugin.current_word_index
+                    plugin:stopRSVP()
+                    start()
+                    assert.are.equal(index, plugin.current_word_index)
                 end)
             end
 
@@ -407,6 +425,127 @@ describe("FastReader KOReader integration #integration", function()
                 assert.is_false(plugin.rsvp_enabled)
                 assert.is_nil(plugin.pending_resume_task)
                 assert.is_nil(plugin.rsvp_widget)
+            end)
+
+            it("advances by a whole visible group and preserves punctuation", function()
+                plugin.chunk_size = 2
+                start()
+                local finish = plugin.chunk_end
+                local text = table.concat(plugin.words, " ", 1, finish)
+                plugin.rsvp_widget:paintTo(Screen.bb, 0, 0)
+                assert.are.equal(text, plugin.rsvp_widget.word_widgets[1].text)
+                advance(0.24 * finish - 0.001)
+                assert.are.equal(1, plugin.current_word_index)
+                advance(0.001)
+                assert.are.equal(finish + 1, plugin.current_word_index)
+            end)
+
+            it("uses adaptive dwell time on punctuation with the real scheduler", function()
+                plugin.adaptive_pacing = true
+                start()
+                local target
+                for i, token in ipairs(plugin.tokens) do
+                    if token.sentence_end and i < #plugin.words then target = i; break end
+                end
+                assert.is_number(target)
+                plugin:seekWord(target)
+                plugin:resumeRSVP()
+                advance(0.24)
+                assert.are.equal(target, plugin.current_word_index)
+                advance(1)
+                assert.is_true(plugin.current_word_index > target)
+            end)
+
+            it("persists its cursor across actual ReaderUI close and reopen", function()
+                start()
+                advance(0.24)
+                local file, index = reader.document.file, plugin.current_word_index
+                reader:onClose()
+                reader = ReaderUI:new{
+                    dimen = Screen:getSize(), document = DocumentRegistry:openDocument(file),
+                }
+                plugin = reader.fastreader
+                UIManager:show(reader)
+                UIManager:_checkTasks()
+                start()
+                assert.are.equal(index, plugin.current_word_index)
+                assert.is_true(index > 1)
+            end)
+
+            it("routes suspend to pause and ignores a stale session callback", function()
+                start()
+                local stale = plugin.rsvp_timer
+                UIManager:broadcastEvent(Event:new("Suspend"))
+                assert.is_true(plugin.paused)
+                assert.is_nil(plugin.rsvp_timer)
+                advance(30)
+                assert.are.equal(1, plugin.current_word_index)
+                plugin:stopRSVP()
+                start()
+                local timer = plugin.rsvp_timer
+                stale()
+                assert.are.equal(timer, plugin.rsvp_timer)
+                assert.are.equal(1, plugin.current_word_index)
+            end)
+
+            it("selects a context word through real gesture dispatch", function()
+                start()
+                plugin:pauseRSVP()
+                local widget = plugin.rsvp_widget
+                widget:paintTo(Screen.bb, 0, 0)
+                local hit = widget.context_hits[2]
+                assert.is_table(hit)
+                UIManager:sendEvent(Event:new("Gesture", {
+                    ges = "tap", pos = Geom:new{x = hit.x + 1, y = hit.y + 1},
+                }))
+                assert.are.equal(hit.index, plugin.current_word_index)
+                assert.is_true(plugin.paused)
+                assert.is_nil(plugin.rsvp_timer)
+            end)
+
+            it("opens real player settings, applies a profile and closes cleanly", function()
+                start()
+                plugin:showPlayerSettings()
+                local menu = plugin.player_menu
+                assert.is_true(UIManager:isWidgetShown(menu))
+                assert.is_true(plugin.paused)
+                menu.tab_item_table[1][2].sub_item_table[1].callback()
+                assert.are.equal(2, plugin.chunk_size)
+                assert.is_true(plugin.adaptive_pacing)
+                menu.close_callback()
+                assert.is_nil(plugin.player_menu)
+                assert.is_false(UIManager:isWidgetShown(menu))
+                assert.is_true(plugin.paused)
+            end)
+
+            it("renders the player and pause context at portrait and landscape sizes", function()
+                plugin:applyProfile("comfort")
+                start()
+                plugin:pauseRSVP()
+                local widget = plugin.rsvp_widget
+                local GetText = require("gettext")
+                local saved_lang = GetText.current_lang
+                finally(function() GetText.current_lang = saved_lang end)
+                GetText.current_lang = "pl"
+                for _, size in ipairs({{600, 800}, {800, 600}}) do
+                    local w, h = size[1], size[2]
+                    widget:handleResize({w = w, h = h})
+                    widget:updateWord(plugin.words, plugin.current_word_index)
+                    local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+                    finally(function() bb:free() end)
+                    widget:paintTo(bb, 0, 0)
+                    assert.is_true(#widget.context_hits > 0)
+                    for _, hit in ipairs(widget.context_hits) do
+                        assert.is_true(hit.y + hit.h <= widget.controls[1].y)
+                        assert.is_true(hit.x + hit.w <= w)
+                    end
+                    local qa = os.getenv("FASTREADER_QA_DIR")
+                    if qa then bb:writePNG(qa .. "/" .. kind .. "-pause-" .. w .. ".png") end
+                    plugin.paused = false
+                    widget:paintTo(bb, 0, 0)
+                    if qa then bb:writePNG(qa .. "/" .. kind .. "-play-" .. w .. ".png") end
+                    plugin.paused = true
+                end
             end)
 
             it("closes the document without a scheduled reading callback", function()

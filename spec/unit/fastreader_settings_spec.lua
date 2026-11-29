@@ -33,8 +33,10 @@ describe("FastReader settings #unit", function()
         p.ovp_alignment_enabled, p.show_position_indicator = false, false
         p:saveSettings()
         assert.are.equal(1, h.flushes)
-        assert.are.same({ rsvp_speed = 475, words_preview_count = 7, tap_to_launch_enabled = true,
-            ovp_alignment_enabled = false, show_position_indicator = false }, h.saved)
+        for key, value in pairs({ rsvp_speed = 475, words_preview_count = 7,
+            tap_to_launch_enabled = true, ovp_alignment_enabled = false,
+            show_position_indicator = false }) do assert.are.equal(value, h.saved[key]) end
+        assert.is_true(h.saved.adaptive_pacing)
         local restarted = h:newPlugin()
         assert.are.equal(475, restarted.rsvp_speed)
         assert.are.equal(7, restarted.words_preview_count)
@@ -131,9 +133,10 @@ describe("FastReader settings #unit", function()
         assert.are.equal("FastReader", meta.fullname)
         assert.matches("RSVP", meta.description)
         assert.matches("^%d+%.%d+%.%d+[%w%.+%-]*$", meta.version)
-        assert.are.equal("Ivan Karpushchenko", meta.author)
+        assert.matches("Ivan Karpushchenko", meta.author)
+        assert.matches("PanBartosz", meta.author)
         assert.are.equal("MIT", meta.license)
-        assert.are.equal("https://github.com/karpushchenko/koreader-rsvp-plugin", meta.url)
+        assert.are.equal("https://github.com/PanBartosz/koreader-rsvp-plugin", meta.url)
 
         -- Installed-package scanners such as ZenPM parse a literal version
         -- without evaluating plugin code or loading its private modules.

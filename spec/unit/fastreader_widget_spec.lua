@@ -1,4 +1,4 @@
-describe("FastReader widget #unit", function()
+describe("FastReader player #unit", function()
     local Harness = require("support/koreader")
     local function reader(options)
         local h = Harness.new(options)
@@ -6,192 +6,162 @@ describe("FastReader widget #unit", function()
         return h, h.plugin.rsvp_widget
     end
 
-    it("widget: ignores absent and empty words", function()
+    it("ignores absent words without showing an empty player", function()
         local h = Harness.new()
         h.plugin:showRSVPWord(nil)
         h.plugin:showRSVPWord("")
-        assert.are.equal(nil, h.plugin.rsvp_widget)
-        assert.are.equal(0, #h.shown)
+        assert.is_nil(h.plugin.rsvp_widget)
     end)
 
-    it("widget: paints white wipe and crisp black border before words", function()
-        local h, widget = reader()
+    it("wipes the player to white and paints intact punctuation", function()
+        local h = reader({ pages = { "„Żółw!” next" } })
         h:paint()
-        local box = widget.box_dimen
-        assert.are.same({ kind = "rect", x = box.x, y = box.y, w = box.w, h = box.h,
+        assert.are.same({ kind = "rect", x = 0, y = 0, w = 600, h = 800,
             color = "white" }, h.draws[1])
-        assert.are.same({ kind = "border", x = box.x, y = box.y, w = box.w, h = box.h,
-            size = 2, color = "black", radius = 0, antialias = false }, h.draws[2])
-        assert.are.equal(4, #h.draws) -- two fixation ticks
-        assert.are.equal("one", h.painted[1].text)
-        assert.are.equal(true, h.painted[1].bold)
+        assert.are.equal("„Żółw!”", h.painted[1].text)
+        assert.is_true(h.painted[1].bold)
     end)
 
-    it("widget: an invalid current index still clears stale pixels", function()
-        local h, widget = reader()
-        widget:updateWord({}, 1)
+    it("shows real groups as one equally weighted phrase", function()
+        local h, widget = reader({ pages = { "one two three" }, settings = {chunk_size = 2} })
         h:paint()
-        assert.are.equal(2, #h.draws)
-        assert.are.equal(0, #h.painted)
-    end)
-
-    for _, count in ipairs({ 1, 2, 3, 10 }) do
-        local preview = count
-        it("widget: preview count " .. preview .. " limits displayed words", function()
-            local h, widget = reader({ pages = { "a b c d e f g h i j k" },
-                settings = { words_preview_count = preview } })
-            h.screen.w = 2000
-            widget:handleResize()
-            h:paint()
-            assert.are.equal(preview, #h.painted)
-            assert.are.equal("a", h.painted[1].text)
-            for i = 2, #h.painted do
-                assert.are.equal(false, h.painted[i].bold)
-                assert(h.painted[i].x > h.painted[i - 1].x)
-            end
-        end)
-    end
-
-    it("widget: preview stops at last word of page", function()
-        local h, widget = reader({ settings = { words_preview_count = 10 } })
-        widget:updateWord(h.plugin.words, 3)
+        assert.are.equal("one two", h.painted[1].text)
+        assert.are.equal(2, widget.display_end)
+        h:advance(0.48)
         h:paint()
-        assert.are.equal(1, #h.painted)
         assert.are.equal("three", h.painted[1].text)
     end)
 
-    it("widget: overflowing preview words are removed", function()
-        local h = reader({ pages = { "one " .. string.rep("x", 60) .. " end" } })
+    it("shrinks a group to fit instead of hiding unread words", function()
+        local h, widget = reader({ pages = { "first " .. string.rep("x", 70) .. " third" },
+            settings = {chunk_size = 3} })
+        assert.are.equal(1, widget.display_end)
+        assert.are.equal(1, h.plugin.chunk_end)
+        assert.is.near(0.24, h.queue[1].at, 0.000001)
+        h:advance(0.24)
+        assert.are.equal(2, h.plugin.current_word_index)
         h:paint()
-        assert.are.equal(1, #h.painted)
-        assert.are.equal("one", h.painted[1].text)
+        assert.are.equal(string.rep("x", 70), h.painted[1].text)
     end)
 
-    it("widget: long current word stays within box and next word resets clipping", function()
-        local h, widget = reader({ pages = { string.rep("x", 120) .. " short" } })
+    it("wraps a long Unicode word and resets the wrapper for short text", function()
+        local h, widget = reader({ pages = { string.rep("ż", 120) .. " short" } })
         h:paint()
-        local word = h.painted[1]
-        local box, pad = widget.box_dimen, widget.text_padding
-        assert(word.x >= box.x + pad)
-        assert(word.x + word.w <= box.x + box.w - pad)
-        local cached = widget.word_widgets[1]
+        assert.is_truthy(widget.wrapped)
+        assert.is_true(h.painted[1].w <= widget.box_dimen.w - widget.text_padding * 2)
         widget:updateWord(h.plugin.words, 2)
         h:paint()
-        assert.are.equal(cached, widget.word_widgets[1])
+        assert.is_nil(widget.wrapped)
         assert.are.equal("short", h.painted[1].text)
-        assert.are.equal(50, h.painted[1].w)
     end)
 
-    -- Ten-pixel character metrics make the OVP position observable through
-    -- drawing; the private anchoring helper stays private.
-    for _, sample in ipairs({ { "a", 1 }, { "ab", 1 }, { "abc", 2 }, { "abcd", 2 },
-        { "abcde", 3 }, { "abcdef", 3 }, { "abcdefg", 4 }, { "abcdefgh", 4 },
-        { "abcdefghi", 5 }, { "abcdefghijklm", 5 }, { "Привет", 3 }, { "日本語", 2 } }) do
-        local word, index = sample[1], sample[2]
-        it("widget: OVP anchors character " .. index .. " in " .. word, function()
-            local h = reader({ pages = { word } })
+    it("never advances past an exceptionally long token hidden by wrapping", function()
+        local text = string.rep("ż", 2000)
+        local h, widget = reader({pages = {text .. " next"}})
+        assert.is_true(widget.overflow)
+        assert.is_true(h.plugin.paused)
+        h:advance(30)
+        assert.are.equal(1, h.plugin.current_word_index)
+        local box = widget.box_dimen
+        widget:onTap(nil, {pos = {x = box.x + 20, y = box.y + 20}})
+        assert.are.equal(text, h.plugin.long_word_viewer.text)
+    end)
+
+    it("supports Unicode, leading quotes and each focus marker", function()
+        for _, style in ipairs({ "underline", "guides", "none" }) do
+            local h, widget = reader({ pages = { "„Przeciwieństwo”" },
+                settings = {focus_style = style} })
             h:paint()
-            local guide = h.draws[3]
-            assert.are.equal("black", guide.color)
-            assert.are.equal(2, guide.w)
-            assert.are.equal(12, guide.h)
-            assert.are.equal(h.painted[1].x + (index - 1) * 10 + 5, guide.x + 1)
-            assert.are.equal(guide.x, h.draws[4].x)
-        end)
-    end
-
-    it("widget: centered mode uses proportional face and omits fixation guides", function()
-        local h, widget = reader({ settings = { ovp_alignment_enabled = false } })
-        h:paint()
-        assert.are.equal("cfont", widget.anchor_face.name)
-        assert.are.equal(2, #h.draws)
-        assert.are.equal("one", h.painted[1].text)
+            assert.are.equal("„Przeciwieństwo”", widget.word_widgets[1].text)
+            for _, drawing in ipairs(h.draws) do
+                assert.is_true(drawing.x >= 0 and drawing.x + drawing.w <= 600)
+            end
+            h.plugin:stopRSVP()
+        end
     end)
 
-    it("widget: word widgets are reused between frames and freed on stop", function()
+    it("reuses font widgets between frames and frees all caches on stop", function()
         local h, widget = reader()
         h:paint()
-        local first, second = widget.word_widgets[1], widget.word_widgets[2]
-        assert(second)
-        assert.are.equal("infont", first.face.name)
-        assert.are.equal(28, first.face.size)
-        assert.are.equal(24, second.face.size)
+        local cached = widget.word_widgets[1]
         h:advance(0.24)
         h:paint()
-        assert.are.equal(first, widget.word_widgets[1])
-        assert.are.equal(second, widget.word_widgets[2])
-        assert.are.equal("two", first.text)
+        assert.are.equal(cached, widget.word_widgets[1])
         h.plugin:stopRSVP()
-        assert.are.equal(true, first.freed)
-        assert.are.equal(true, second.freed)
+        assert.is_true(cached.freed)
         assert.are.same({}, widget.word_widgets)
+        assert.are.same({}, widget.labels)
     end)
 
-    for _, handler in ipairs({ "onSetDimensions", "onScreenResize" }) do
-        local event = handler
-        it("widget: " .. event .. " resizes, frees cache and fully refreshes", function()
-            local h, widget = reader()
-            h:paint()
-            local cached = widget.word_widgets[1]
-            h.plugin[event](h.plugin, { w = 800, h = 600 })
-            assert.are.equal(800, widget.dimen.w)
-            assert.are.equal(600, widget.dimen.h)
-            assert.are.equal(720, widget.box_dimen.w)
-            assert.are.equal(240, widget.box_dimen.y)
-            assert.are.equal(true, cached.freed)
-            assert.are.equal("full", h.dirty[#h.dirty].mode)
-            assert.are.equal(nil, h.dirty[#h.dirty].widget)
-            assert.are.same(widget.dimen, widget.ges_events.Tap[1].range)
-            local dirty = #h.dirty
-            assert.are.equal(false, widget[event](widget, { w = 800, h = 600 }))
-            assert.are.equal(dirty, #h.dirty)
-        end)
-    end
-
-    it("widget: detects screen rotation while updating words", function()
+    it("pauses by tap and allows choosing an exact word in visible context", function()
         local h, widget = reader()
-        h.screen.w, h.screen.h = 800, 600
-        h:advance(0.24)
-        assert.are.equal(widget, h.plugin.rsvp_widget)
-        assert.are.equal(800, widget.dimen.w)
-        assert.are.equal(600, widget.dimen.h)
-        assert.are.equal("full", h.dirty[1].mode)
-        assert.are.equal("fast", h.dirty[2].mode)
-    end)
-
-    it("widget: width honors preview mode and minimum on small screens", function()
-        local h, widget = reader({ settings = { words_preview_count = 1 } })
-        assert.are.equal(420, widget.box_dimen.w)
-        widget:handleResize({ w = 300, h = 500 })
-        assert.are.equal(260, widget.box_dimen.w)
-        assert.are.equal(20, widget.box_dimen.x)
-        h.plugin.words_preview_count = 3
-        widget:handleResize({ w = 600, h = 800 })
-        assert.are.equal(540, widget.box_dimen.w)
-    end)
-
-    for _, handler in ipairs({ "onTap", "onClose" }) do
-        local event = handler
-        it("widget: " .. event .. " stops and consumes input", function()
-            local h, widget = reader({ keys = true })
-            assert.are.equal("Back", widget.key_events.Close[1][1])
-            assert.are.equal(true, widget[event](widget))
-            assert.are.equal(false, h.plugin.rsvp_enabled)
-            assert.are.equal(0, #h.queue)
-        end)
-    end
-
-    it("widget: legacy InputContainer import works", function()
-        local h, widget = reader({ legacy_input = true })
-        assert(widget)
+        assert.is_true(widget:onTap())
+        assert.is_true(h.plugin.paused)
         h:paint()
-        assert.are.equal("one", h.painted[1].text)
+        assert.is_true(#widget.context_hits > 1)
+        local hit = widget.context_hits[2]
+        widget:onTap(nil, {pos = {x = hit.x + 1, y = hit.y + 1}})
+        assert.are.equal(hit.index, h.plugin.current_word_index)
+        assert.is_true(h.plugin.paused)
+        assert.are.equal(0, #h.queue)
     end)
 
-    it("widget: resize notifications before launch are harmless", function()
-        local h = Harness.new()
-        h.plugin:onSetDimensions({ w = 800, h = 600 })
-        h.plugin:onScreenResize({ w = 800, h = 600 })
-        assert.are.equal(0, #h.dirty)
+    it("has explicit touch controls for pause, sentences and exit", function()
+        local h, widget = reader({pages = {"First sentence. Second sentence."}})
+        local function tap(index)
+            local rect = widget.controls[index]
+            widget:onTap(nil, {pos = {x = rect.x + 2, y = rect.y + 2}})
+        end
+        tap(2)
+        assert.is_true(h.plugin.paused)
+        tap(3)
+        assert.are.equal(3, h.plugin.current_word_index)
+        tap(1)
+        assert.are.equal(1, h.plugin.current_word_index)
+        tap(4)
+        assert.is_false(h.plugin.rsvp_enabled)
+    end)
+
+    it("changes speed with buttons and swipes without creating duplicate timers", function()
+        local h, widget = reader()
+        widget:onTap(nil, {pos = {x = widget.speed_up.x + 1, y = widget.speed_up.y + 1}})
+        assert.are.equal(260, h.plugin.rsvp_speed)
+        widget:onSwipe(nil, {direction = "south"})
+        assert.are.equal(250, h.plugin.rsvp_speed)
+        assert.are.equal(1, #h.queue)
+        widget:onSwipe(nil, {direction = "west"})
+        assert.is_true(h.plugin.paused)
+    end)
+
+    it("pauses to open settings directly from the player", function()
+        local h, widget = reader()
+        local rect = widget.settings_button
+        widget:onTap(nil, {pos = {x = rect.x + 1, y = rect.y + 1}})
+        assert.is_true(h.plugin.paused)
+        assert.is_truthy(h.plugin.player_menu)
+        assert.are.equal(0, #h.queue)
+    end)
+
+    it("handles resize, invalid indices and legacy InputContainer safely", function()
+        local h, widget = reader({legacy_input = true})
+        h:paint()
+        local cached = widget.word_widgets[1]
+        h.plugin:onSetDimensions({w = 800, h = 600})
+        assert.is_true(h.plugin.paused)
+        assert.is_true(cached.freed)
+        assert.are.equal(800, widget.dimen.w)
+        assert.are.equal("full", h.dirty[#h.dirty].mode)
+        widget:updateWord({}, 1)
+        h:paint()
+        assert.is_true(widget:onClose())
+    end)
+
+    it("refreshes only the focus band while playing, with optional cleanup", function()
+        local h, widget = reader({settings = {refresh_mode = "a2", cleanup_every = 2}})
+        h:advance(0.24)
+        assert.are.equal("a2", h.dirty[#h.dirty].mode)
+        assert.are.equal(widget.box_dimen, h.dirty[#h.dirty].region)
+        h:advance(0.24)
+        assert.are.equal("flashui", h.dirty[#h.dirty].mode)
     end)
 end)

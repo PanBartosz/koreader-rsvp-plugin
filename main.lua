@@ -1,7 +1,5 @@
 -- FastReader plugin entry point and KOReader event integration.
 local Dispatcher = require("dispatcher")
-local InfoMessage = require("ui/widget/infomessage")
-local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
 local _ = require("gettext")
@@ -18,8 +16,10 @@ local FastReader = WidgetContainer:extend{
     name = "fastreader",
     is_doc_only = true,
     saveSettings = Settings.saveSettings,
+    applyProfile = Settings.applyProfile,
     extractWordsFromCurrentPage = Text.extractWordsFromCurrentPage,
     addToMainMenu = Menu.addToMainMenu,
+    showPlayerSettings = Menu.showPlayerSettings,
     showPositionIndicator = Position.showPositionIndicator,
     hidePositionIndicator = Position.hidePositionIndicator,
     enableContinuousView = Reader.enableContinuousView,
@@ -37,6 +37,9 @@ local FastReader = WidgetContainer:extend{
     shouldResumeFromLastPosition = Reader.shouldResumeFromLastPosition,
     updateLastReadPosition = Reader.updateLastReadPosition,
 }
+
+-- Bind eagerly, including events, before PluginLoader installs its handler sandbox.
+for name, method in pairs(Reader) do FastReader[name] = method end
 
 function FastReader:onDispatcherRegisterActions()
     Dispatcher:registerAction("fastreader_action", {category="none", event="FastReader", title=_("Fast Reader"), general=true,})
@@ -70,49 +73,25 @@ end
 -- Key event handlers for RSVP control
 
 function FastReader:onKeyPress(key)
-    if not self.rsvp_enabled then
-        return false
-    end
+    if not self.rsvp_enabled then return false end
+    if type(key) == "table" then key = key.key end
+    if key == "Menu" or key == "Back" then self:stopRSVP()
+    elseif key == "Press" or key == "Space" or key == "LPgFwd" or key == "RPgFwd" then
+        self:togglePause()
+    elseif key == "LPgBack" or key == "RPgBack" or key == "Left" then self:rewindSentence()
+    elseif key == "Right" then self:nextSentence()
+    elseif key == "Up" then self:changeSpeed(10)
+    elseif key == "Down" then self:changeSpeed(-10)
+    else return false end
+    return true
+end
 
-    if type(key) == "table" then
-        key = key.key
-    end
+function FastReader:onSuspend()
+    self:pauseRSVP()
+end
 
-    if key == "Menu" or key == "Back" then
-        self:stopRSVP()
-        return true
-    elseif key == "Press" or key == "LPgFwd" then
-        -- Pause/resume RSVP
-        if self.rsvp_timer then
-            UIManager:unschedule(self.rsvp_timer)
-            self.rsvp_timer = nil
-            UIManager:show(InfoMessage:new{
-                text = _("RSVP paused"),
-                timeout = 1,
-            })
-        else
-            local interval = 60000 / self.rsvp_speed
-            self.rsvp_timer = function()
-                self.rsvp_timer = nil
-                self:rsvpTick()
-            end
-            UIManager:scheduleIn(interval / 1000, self.rsvp_timer)
-            UIManager:show(InfoMessage:new{
-                text = _("RSVP resumed"),
-                timeout = 1,
-            })
-        end
-        return true
-    elseif key == "LPgBack" then
-        -- Go to previous word
-        if self.current_word_index > 1 then
-            self.current_word_index = self.current_word_index - 1
-            self:showRSVPWord(self.words[self.current_word_index])
-        end
-        return true
-    end
-
-    return false
+function FastReader:onUSBMSConnected()
+    self:stopRSVP()
 end
 
 function FastReader:onCloseDocument()

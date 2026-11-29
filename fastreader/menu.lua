@@ -2,9 +2,25 @@
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local Screen = require("device").screen
-local _ = require("gettext")
+local _ = require("fastreader/i18n")
 local T = require("ffi/util").template
 local Menu = {}
+local FontList = require("fontlist")
+local function typefaces()
+    local fonts = {
+        {"cfont", _("Sans serif")}, {"FreeSerif.ttf", _("Serif")}, {"infont", _("Monospace")},
+    }
+    local optional = {
+        {"AtkinsonHyperlegibleNext-Regular.ttf", "Atkinson Hyperlegible Next"},
+        {"Literata-Regular.ttf", "Literata"}, {"Bookerly-Regular.ttf", "Bookerly"},
+    }
+    for _, font in ipairs(optional) do
+        for _, path in ipairs(FontList:getFontList()) do
+            if path:sub(-#font[1]) == font[1] then fonts[#fonts + 1] = font; break end
+        end
+    end
+    return fonts
+end
 
 function Menu:addToMainMenu(menu_items)
     menu_items.fastreader = {
@@ -234,6 +250,119 @@ function Menu:addToMainMenu(menu_items)
             },
         },
     }
+    local items = menu_items.fastreader.sub_item_table
+    for _, item in ipairs(Menu.comfortItems(self)) do items[#items + 1] = item end
+end
+
+local function update(self)
+    self:saveSettings()
+    if self.rsvp_widget then
+        self.rsvp_widget:freeWidgets()
+        self.rsvp_widget:updateDimensions()
+        self:showRSVPWord(self.words[self.current_word_index])
+        UIManager:setDirty(self.rsvp_widget, "ui")
+    end
+end
+
+local function number(self, label, key, min, max, step)
+    return {
+        text_func = function() return T(label .. ": %1", self[key]) end,
+        keep_menu_open = true,
+        callback = function(menu)
+            UIManager:show(require("ui/widget/spinwidget"):new{
+                title_text = label, value = self[key], value_min = min, value_max = max,
+                value_step = step or 1, value_hold_step = step or 1,
+                precision = (step or 1) < 1 and "%.1f" or "%d",
+                callback = function(spin)
+                    self[key] = spin.value
+                    update(self)
+                    if menu then menu:updateItems() end
+                end,
+            })
+        end,
+    }
+end
+
+local function choice(self, label, key, choices)
+    local items = {}
+    for _, option in ipairs(choices) do
+        local value, title = option[1], option[2]
+        items[#items + 1] = {
+            text = title, checked_func = function() return self[key] == value end,
+            radio = true, callback = function() self[key] = value; update(self) end,
+        }
+    end
+    return { text = label, sub_item_table = items }
+end
+
+function Menu:comfortItems()
+    local profiles = {}
+    for _, profile in ipairs({ {"comfort", _("E-ink comfort · groups of two")},
+        {"focus", _("Focus · one word")}, {"constant", _("Constant timing")} }) do
+        local key, name = profile[1], profile[2]
+        profiles[#profiles + 1] = { text = name, callback = function()
+            self:applyProfile(key)
+            update(self)
+        end }
+    end
+    return {
+        { text = _("Reading profiles"), sub_item_table = profiles,
+            help_text = _("Profiles keep your WPM. Adaptive pauses reduce the average speed.") },
+        number(self, _("Words per group"), "chunk_size", 1, 3),
+        { text = _("Adaptive pacing"), checked_func = function() return self.adaptive_pacing end,
+            callback = function() self.adaptive_pacing = not self.adaptive_pacing; update(self) end,
+            help_text = _("Pause at punctuation, paragraphs, numbers and long words. " ..
+                "Abbreviations are recognized heuristically, not by a language model.") },
+        number(self, _("Pause strength"), "pause_strength", 0, 3, 0.25),
+        number(self, _("Warm-up words"), "warmup_words", 0, 30),
+        number(self, _("Initial dwell (seconds)"), "start_delay", 0, 3, 0.1),
+        { text = _("Typography"), sub_item_table = {
+            number(self, _("Text size"), "font_size", 20, 60),
+            choice(self, _("Typeface"), "font_face", typefaces()),
+            choice(self, _("Focus marker"), "focus_style", {
+                {"underline", _("Underline")}, {"guides", _("Guide ticks")}, {"none", _("None")},
+            }),
+        } },
+        { text = _("E-ink refresh"), sub_item_table = {
+            choice(self, _("Refresh mode"), "refresh_mode", {
+                {"fast", _("Fast (DU on Libra Colour)")},
+                {"a2", _("A2 · experimental, more ghosting")},
+                {"partial", _("Quality · slower")},
+            }),
+            number(self, _("Clean every N groups (0 = off)"), "cleanup_every", 0, 100),
+            { text = _("Clean screen now"), callback = function()
+                UIManager:setDirty(nil, "full")
+            end },
+        } },
+        { text = _("Controls and help"), callback = function()
+            UIManager:show(InfoMessage:new{ text = _(
+                "Tap: pause / play. While paused, tap a context word to select it.\n" ..
+                "Rewind / Next: sentence navigation on this page. Book: return to normal reading.\n" ..
+                "Page forward: pause / play. Page back: rewind sentence.\n" ..
+                "Swipe up/down: ±10 WPM. Swipe left/right: previous/next sentence.\n" ..
+                "Rotation and sleep pause playback. Settings also leave playback paused.\n" ..
+                "WPM is the base rate; punctuation and warm-up add reading time.") })
+        end },
+    }
+end
+
+function Menu:showPlayerSettings()
+    self:pauseRSVP()
+    local TouchMenu = require("ui/widget/touchmenu")
+    local tab = { icon = "appbar.settings", text = _("FastReader") }
+    tab[1] = number(self, _("Base WPM"), "rsvp_speed", 50, 1000, 10)
+    for _, item in ipairs(Menu.comfortItems(self)) do tab[#tab + 1] = item end
+    local menu
+    menu = TouchMenu:new{
+        width = Screen:getWidth(), tab_item_table = {tab}, last_index = 1,
+        close_callback = function()
+            UIManager:close(menu)
+            self.player_menu = nil
+            if self.rsvp_widget then UIManager:setDirty(self.rsvp_widget, "ui") end
+        end,
+    }
+    self.player_menu = menu
+    UIManager:show(menu)
 end
 
 return Menu

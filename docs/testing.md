@@ -161,3 +161,23 @@ page transitions and restart persistence on an actual device; inspect its log
 for unexpected warnings or excessive output.
 
 [building]: https://github.com/koreader/koreader/blob/master/doc/Building.md
+
+
+## Adaptive fork regression coverage
+
+The native suite now also exercises real grouped timing, adaptive dwell, sentence/context
+input, per-book restart persistence, native settings menus, suspend events, scroll overlap,
+and portrait/landscape pixel rendering. Fixtures use `document_metadata_folder = "doc"`:
+the sidecars live beside the copied documents and are removed between tests. The upstream
+suite used central sidecars (`"dir"`), which became an isolation problem once cursors were
+persisted across sessions.
+
+Use `SDL_VIDEO_DRIVER=dummy SDL_AUDIODRIVER=dummy` for every native invocation. On a system
+with the official KOReader Linux binary for the tested revision, its runtime can also be
+used with the matching source checkout's `base/test-runner` assets and Lua 5.1 rock tree
+under `spec/`. This executes the same upstream Meson/Busted runner and real native providers;
+it does not replace native widgets or providers with doubles. CI builds the pinned source.
+
+Set `FASTREADER_QA_DIR` to an existing output directory to save native player screenshots.
+Those captures check layout, not physical e-ink performance. The runtime and sources used
+for the release candidate are KOReader `9192014d8bd82a91dc1012473be0f238dedfdb54` (2026.07.1).

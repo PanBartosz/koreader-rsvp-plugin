@@ -33,20 +33,22 @@ jobs:
     container: koreader/kobase:5.0.0-22.04
     env:
       PARALLEL_JOBS: 2
+      SDL_VIDEO_DRIVER: dummy
+      SDL_AUDIODRIVER: dummy
     steps:
       - uses: actions/checkout@v4
       - name: Checkout the tested KOReader revision
         uses: actions/checkout@v4
         with:
           repository: koreader/koreader
-          ref: b539d24b97e52845841af6d7bb521cbba64e34dd
+          ref: 9192014d8bd82a91dc1012473be0f238dedfdb54
           path: .koreader-upstream
           submodules: recursive
       - name: Cache native dependencies
         uses: actions/cache@v4
         with:
           path: .koreader-upstream/base/build
-          key: koreader-native-b539d24b97e52845841af6d7bb521cbba64e34dd-v1
+          key: koreader-native-9192014d8bd82a91dc1012473be0f238dedfdb54-v1
       - name: Build the KOReader emulator
         working-directory: .koreader-upstream
         run: ./kodev build

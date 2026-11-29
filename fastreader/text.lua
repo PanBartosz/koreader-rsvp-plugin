@@ -1,141 +1,80 @@
--- Extract visible words from crengine and paged document providers.
+-- Extract the native visible page, retaining its source range for scroll overlap.
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
+local Screen = require("device").screen
+local Pacing = require("fastreader/pacing")
 local logger = require("logger")
 local _ = require("gettext")
 local Text = {}
 
 function Text:extractWordsFromCurrentPage()
-    if not self.ui.document then
-        logger.warn("FastReader: No document available")
-        return {}
-    end
-
-    local text = ""
-    local debug_info = {}
-
-    logger.info("FastReader: Starting text extraction")
-    logger.info("FastReader: Document type: " .. tostring(self.ui.document.provider))
-
-    if self.ui.rolling then
-        -- For reflowable documents (EPUB, FB2, etc.)
-        -- Use the same method as readerview.lua getCurrentPageLineWordCounts()
-        logger.info("FastReader: Rolling document - using getTextFromPositions")
-
-        local success, text_result = pcall(function()
-            local Screen = require("device").screen
-            local res = self.ui.document:getTextFromPositions(
-                {x = 0, y = 0},
-                {x = Screen:getWidth(), y = Screen:getHeight()},
-                true -- do not highlight
-            )
-
-            if res and res.text then
-                logger.info("FastReader: getTextFromPositions success: " .. string.len(res.text) .. " characters")
-                return res.text
-            else
-                logger.warn("FastReader: getTextFromPositions returned empty result")
-                return nil
+    self.tokens, self.page_start_index = {}, 1
+    self.page_selection, self.extraction_failed = nil, false
+    local document = self.ui.document
+    if not document then self.extraction_failed = true; return {} end
+    local ok, result = pcall(function()
+        if self.ui.rolling then
+            local selection = document:getTextFromPositions({x = 0, y = 0},
+                {x = Screen:getWidth(), y = Screen:getHeight()}, true)
+            if not selection then return "" end -- native image/blank page
+            self.page_selection = selection
+            if type(selection.text) == "string" then return selection.text end
+            -- A fallback is safe only with two known endpoints. Asking for the
+            -- same XPointer twice returns one character, not the visible page!
+            if selection.pos0 and selection.pos1 and selection.pos0 ~= selection.pos1
+                and document.getTextFromXPointers then
+                return document:getTextFromXPointers(selection.pos0, selection.pos1, false)
             end
-        end)
-
-        if success and text_result and text_result ~= "" then
-            text = text_result
-            table.insert(debug_info, "SUCCESS: getTextFromPositions returned " .. string.len(text_result) .. " chars")
-            logger.info("FastReader: Text extraction success: " .. string.len(text_result) .. " characters")
-        else
-            table.insert(debug_info, "FAILED: getTextFromPositions - " .. tostring(text_result))
-            logger.warn("FastReader: getTextFromPositions failed: " .. tostring(text_result))
-
-            -- Fallback: try to get text from XPointers
-            local fallback_success, fallback_text = pcall(function()
-                -- For rolling documents, try XPointer method
-                if self.ui.rolling and self.ui.document.getTextFromXPointers then
-                    local current_xpointer = self.ui.rolling:getBookLocation()
-                    if current_xpointer then
-                        -- This API returns a string; its flag enables drawing
-                        -- a selection (unlike getTextFromPositions).
-                        local xpointer_text = self.ui.document:getTextFromXPointers(
-                            current_xpointer, current_xpointer, false)
-                        if type(xpointer_text) == "string" and xpointer_text ~= "" then
-                            return xpointer_text
-                        end
-                    end
-                end
-                return nil
-            end)
-
-            if fallback_success and fallback_text and fallback_text ~= "" then
-                text = fallback_text
-                table.insert(debug_info, "SUCCESS: XPointer fallback returned " .. string.len(fallback_text) .. " chars")
-                logger.info("FastReader: XPointer fallback success: " .. string.len(fallback_text) .. " characters")
-            else
-                table.insert(debug_info, "FAILED: XPointer fallback - " .. tostring(fallback_text))
-                logger.warn("FastReader: XPointer fallback failed: " .. tostring(fallback_text))
-            end
-        end
-
-    elseif self.ui.paging then
-        -- For paged documents (PDF, DjVu, etc.)
-        local page = self.ui.paging.current_page
-        table.insert(debug_info, "Document type: paging (PDF/DjVu/etc), page: " .. tostring(page))
-        logger.info("FastReader: Paging document, page: " .. tostring(page))
-
-        if page and self.ui.document.getPageText then
-            local success, page_text = pcall(self.ui.document.getPageText, self.ui.document, page)
-            if success and type(page_text) == "table" then
-                -- MuPDF returns lines of word boxes, with geometry alongside
-                -- the array entries. Keep their order and ignore that metadata.
-                local page_words = {}
+            error("No text or valid selection range")
+        elseif self.ui.paging then
+            local page = self.ui.paging.current_page
+            if not page or not document.getPageText then error("No page text provider") end
+            local page_text = document:getPageText(page)
+            if type(page_text) == "table" then
+                local words = {}
                 for _, line in ipairs(page_text) do
-                    for _, word_box in ipairs(line) do
-                        if word_box.word then
-                            table.insert(page_words, word_box.word)
-                        end
+                    for _, box in ipairs(line) do
+                        if type(box.word) == "string" then words[#words + 1] = box.word end
                     end
                 end
-                page_text = table.concat(page_words, " ")
+                return table.concat(words, " ")
             end
-            if success and page_text and page_text ~= "" then
-                text = page_text
-                table.insert(debug_info, "SUCCESS: getPageText returned " .. string.len(page_text) .. " chars")
-                logger.info("FastReader: Successfully extracted " .. string.len(page_text) .. " characters")
-            else
-                table.insert(debug_info, "FAILED: getPageText - " .. tostring(page_text))
-                logger.warn("FastReader: getPageText failed: " .. tostring(page_text))
-            end
+            return page_text or ""
         end
-    else
-        table.insert(debug_info, "ERROR: Unknown document type - neither rolling nor paging")
-        logger.warn("FastReader: Unknown document type")
-    end
-
-    logger.info("FastReader: Final text extraction result: " .. (text and string.len(text) or 0) .. " characters")
-
-    -- Show debug info if no text was found
-    if not text or text == "" then
-        logger.warn("FastReader: Text extraction completely failed")
-        logger.info("FastReader: Debug info: " .. table.concat(debug_info, " | "))
-
+        error("Unsupported document provider")
+    end)
+    if not ok or type(result) ~= "string" then
+        self.extraction_failed = true
+        logger.warn("FastReader: text extraction failed", result)
         UIManager:show(InfoMessage:new{
-            text = _("Cannot extract text from this document type"),
-            timeout = 3,
+            text = _("Cannot extract text from this document type"), timeout = 3,
         })
-
         return {}
     end
-
-    -- Split text into words, removing punctuation and extra spaces
-    local words = {}
-    for word in text:gmatch("%S+") do
-        -- Clean up word (remove some punctuation but keep basic structure)
-        word = word:gsub("^[%p]*", ""):gsub("[%p]*$", "")
-        if word and word ~= "" then
-            table.insert(words, word)
+    local words, tokens = Pacing.tokenize(result, self.ui.rolling ~= nil)
+    self.tokens = tokens
+    local selection, previous = self.page_selection, self.continuation_end
+    if selection and previous and selection.pos0 and selection.pos1
+        and document.compareXPointers and document.getTextFromXPointers then
+        -- Keep the full page for context and restart fingerprints; advance only
+        -- the cursor over text already shown on an overlapping scroll screen.
+        local overlap_ok, overlap = pcall(function()
+            if document:compareXPointers(selection.pos0, previous) ~= 1 then return nil end
+            local endpoint = previous
+            if document:compareXPointers(selection.pos1, previous) == 1 then
+                endpoint = selection.pos1
+            end
+            return document:getTextFromXPointers(selection.pos0, endpoint, false)
+        end)
+        if overlap_ok and type(overlap) == "string" then
+            local prefix = Pacing.tokenize(overlap, true)
+            local matches = #prefix <= #words
+            for i, word in ipairs(prefix) do
+                if words[i] ~= word then matches = false; break end
+            end
+            if matches then self.page_start_index = #prefix + 1 end
         end
     end
-
-    logger.info("FastReader: Successfully extracted " .. #words .. " words")
     return words
 end
 

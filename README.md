@@ -1,147 +1,127 @@
-# FastReader Plugin for KOReader
+# FastReader — adaptive RSVP for KOReader
 
-A powerful RSVP (Rapid Serial Visual Presentation) plugin that enables speed reading with advanced features for KOReader.
+An MIT-licensed fork of [Ivan Karpushchenko's FastReader](https://github.com/karpushchenko/koreader-rsvp-plugin),
+focused on comfortable e-ink reading and integration with the book already open in KOReader.
+It uses KOReader's document providers, page navigation and per-book sidecars. There is no
+second library, cloud service, account or separate ebook parser.
 
-## Features
+**2.0.0-rc.1 is a release candidate.** Native rendering and integration are tested on
+KOReader 2026.07.1. Physical refresh quality, ghosting and button ergonomics need a device
+trial; a desktop framebuffer cannot establish those results.
 
-- Tap-to-Launch RSVP: Tap directly on text to instantly start RSVP reading
-- Resume Reading: Automatically remembers your last reading position on each page
-- Flexible Speed Control: Adjustable reading speed from 50 to 1000 WPM
-- Multi-Word Preview: Display multiple words simultaneously (1-10 words configurable)
-- Optimal View Point Alignment: Optionally anchor each word on a focus crosshair for faster fixation
-- Fixed-Width Display: Stable reading widget that doesn't "jump" between words
-- Position Tracking: Visual indicator shows reading progress when resuming
-- Seamless Page Transitions: Automatically continues to next page when reaching end
+## What changed
 
-## Screenshots
+- Original punctuation and Unicode text are retained. Pauses account for clauses,
+  sentences, paragraphs, numbers and long words, with adjustable strength.
+- Actual groups of 1–3 words advance together. Groups end at punctuation and shrink to
+  fit the available width. WPM describes the **base word rate**, not the final average
+  including pauses. Two words at 300 WPM take 400 ms before adaptive pauses.
+- Optional warm-up starts at two-thirds of the chosen rate and reaches it over the
+  configured number of words. Initial dwell gives you time to find the text.
+- Tap to pause, see nearby text and select an exact word. Rewind and Next navigate
+  sentence boundaries **within the current page**. Book returns to ordinary reading.
+- Page-forward buttons pause/play; page-back buttons rewind. Both left/right key groups
+  work. Swipe up/down adjusts WPM by 10; left/right navigates sentences.
+- Settings are available in the player. Sans, serif and monospace are built in;
+  Atkinson Hyperlegible Next, Literata and Bookerly appear if already installed.
+  No proprietary fonts are redistributed. Font size and fixation markers are adjustable.
+- Pause and restart persist a cursor in the book's `.sdr` metadata. Page identity and a
+  content fingerprint prevent reuse against a replaced or differently laid-out page.
+  Normal KOReader progress, highlights and library integrations remain in their usual places.
+- Rotation pauses playback and tries to match a short phrase after reflow. An ambiguous
+  match stays paused and asks you to check the context. Wake-up never starts playback.
+- The player updates only its focus band while playing. DU/fast is the default;
+  A2 is experimental, and a slower quality mode plus optional periodic cleanup are available.
+  These settings do not change KOReader's global refresh policy.
+- Timers are cancelled on exit; stale callbacks cannot advance another session. Extraction
+  exceptions stop reading instead of silently skipping a page. Scroll overlap is detected
+  using native text positions. The old one-character XPointer fallback is removed.
+- Polish player labels and settings are included; other languages use KOReader translations
+  where available, with English fallback.
 
-### RSVP Reading Widget
-![RSVP Widget](rsvp.gif)
-Reading at 400 words per minute
+## Install and start
 
-### Settings Menu
-![Settings Menu](settings.png)
+1. Download `fastreader.koplugin.zip` from this fork's
+   [Releases](https://github.com/PanBartosz/koreader-rsvp-plugin/releases).
+2. Exit KOReader and back up the existing `plugins/fastreader.koplugin` directory and
+   `settings/fastreader.lua`. Replace the plugin directory with the ZIP's single
+   `fastreader.koplugin/` directory. Existing preference keys are retained.
+3. Restart KOReader. Open a book, then **Tools → More tools → FastReader → Start/Stop RSVP**,
+   or use the existing **RSVP Reading** dispatcher action/assigned gesture.
+4. Tap the speed/settings label in the player. Start with **Reading profiles → E-ink comfort**
+   for two-word groups, or **Focus** for single words. Profiles preserve your WPM.
 
-## Installation
+This is a replacement for FastReader, not an additional plugin: keep one installation with
+that folder name. Existing Bookshelf shortcuts and dispatcher bindings still work. This
+fork is not the upstream entry in ZenPM's catalog; use releases from **PanBartosz** for updates.
 
-1. Run `make package` and extract `dist/fastreader.koplugin.zip` into KOReader's
-   `plugins/` directory. For a source installation, copy `main.lua`, `_meta.lua`
-   and the complete `fastreader/` directory into `plugins/fastreader.koplugin/`.
-2. Restart KOReader
-3. Enable the plugin in Settings → More Tools -> Plugins → FastReader
+## Controls
 
-## Usage
+| Input | Action |
+| --- | --- |
+| Tap the focus area | Pause / play |
+| Tap a word in paused context | Move to that word, remain paused |
+| Rewind / page-back / swipe left | Start of this sentence; again for the previous sentence |
+| Next / swipe right | Start of next sentence on this page |
+| Play / page-forward / Enter | Pause / play |
+| −10 / +10 / swipe down or up | Change base speed |
+| Speed/settings label | Open settings, remain paused on return |
+| Book / Back / Menu | Close RSVP and return to normal reading |
+| Rotate / suspend | Pause; never resume silently |
 
-### Quick Start
-1. **Enable Tap-to-Launch**: Settings → FastReader → "Tap on Text to Launch RSVP"
-2. **Set your speed**: Settings → FastReader → "RSVP Speed"
-3. *(Optional)* Enable or disable the "Optimal Alignment (OVP)" toggle to choose between centered words and crosshair alignment
-4. **Tap on any text** to start speed reading
-5. **Tap the reading widget** to stop
+An unusually long token wraps. If it still does not fit, playback pauses and tapping the
+focus band opens the full text in KOReader's scrollable viewer. It is not silently skipped.
+The optional preview is a separate look-ahead; only the bold focus group advances the cursor.
 
-### Manual Start
-- Go to Settings → FastReader → "Start/Stop RSVP"
-- Or use the assigned gesture if configured
+## Reading profiles and limits
 
-### Controls During Reading
-- **Tap anywhere on the reading widget** to stop RSVP
-- **Menu/Back button** to stop RSVP
-- **Page forward/back** to navigate (if RSVP is paused)
-- **Tap elsewhere** to stop and return to normal reading
+**Comfort** uses two-word groups, adaptive pauses, eight warm-up words and a 0.6-second
+initial dwell. **Focus** uses one word and six warm-up words. **Constant timing** disables
+pauses and warm-up for comparison. The factory settings retain a one-word group and your
+existing speed; select a profile explicitly when upgrading.
 
-## Settings
+Pacing is heuristic, including a small Polish/English abbreviation list. It does not perform
+linguistic parsing, OCR or comprehension analysis. Continuous unspaced CJK and complex mixed
+right-to-left text are not segmented into linguistic words. Text PDFs follow the provider's
+reading order; scanned PDFs require OCR elsewhere. Empty/image pages can be traversed;
+provider exceptions stop the session. Sentence controls and paused context cover the
+current extracted page; use ordinary reading to move farther back.
 
-### Main Settings
-- **Start/Stop RSVP**: Manual control for RSVP reading
-- **Tap on Text to Launch RSVP**: Enable/disable tap-to-start functionality
-- **Show Reading Position**: Toggle position indicator when resuming
-- **Preview Words**: Set number of words to display (1-10)
-- **Optimal Alignment (OVP)**: Align words around the focus crosshair (monospace) or center them with standard spacing
-- **RSVP Speed**: Comprehensive speed control options
+The cursor is saved on pause, stop and page transitions, not every displayed word. A forced
+crash or power loss can lose the last unsaved portion. Layout/content changes that cannot
+be matched safely start at the current page, with review requested for rotation. Settings
+are global, cursors are per book. No synchronization service is added by this plugin.
 
-### Speed Presets
-- **100 WPM**: Very slow (beginners)
-- **150 WPM**: Slow (comfortable reading)
-- **200 WPM**: Normal (average reading speed)
-- **250 WPM**: Fast (experienced readers)
-- **300 WPM**: Very fast (advanced users)
-- **400 WPM**: Extreme (speed reading experts)
-- **500 WPM**: Ultra fast (maximum speed)
+## Why these features
 
-## Tips for Effective Speed Reading
+The research emphasized adjustable pauses and chunking from
+[SwiftRead](https://swiftread.helpscoutdocs.com/article/108-syncing-importing-your-legacy-extension-settings)
+and [Spreeder](https://helpdesk.ereflect.com/portal/en/kb/articles/advanced-settings),
+context and rewind from [FlowRead](https://github.com/ankitchouhan1020/flowread), and the
+page/context controls of [RSVPNano](https://github.com/ionutdecebal/rsvpnano).
+Their device/display assumptions differ. This fork keeps the original KOReader integration
+and implements its own pacing and player; it does not promise higher comprehension at a
+particular WPM. On Libra Colour, KOReader already maps fast refresh to DU: A2 is an option
+to compare on hardware, not a universal fix.
 
-1. **Start Slow**: Begin with 150-200 WPM and gradually increase
-2. **Focus on Comprehension**: Speed is useless without understanding
-3. **Use Preview Words**: Set to 3-5 words for better context
-4. **Regular Practice**: Consistency improves reading speed over time
-5. **Minimize Subvocalization**: Avoid "hearing" words in your head
-6. **Use Resume Feature**: Take breaks and resume exactly where you left off
+## Development and validation
 
-## Troubleshooting
-
-### RSVP Won't Start
-- Ensure the document has extractable text
-- Try manually starting RSVP from the menu first
-- Check that tap-to-launch is enabled in settings
-
-### Text Extraction Issues
-- Some PDF files may have non-extractable text
-- Try converting to EPUB format for better compatibility
-- Ensure the document is not password-protected
-
-### Performance Issues
-- Reduce preview word count if the interface feels slow
-- Lower the reading speed if words appear too quickly
-- Restart KOReader if the plugin becomes unresponsive
-
-## Technical Details
-
-- **Supported Documents**: PDF, EPUB, MOBI, and other text-based formats
-- **Memory Efficient**: Minimal resource usage during operation
-- **Page Tracking**: Uses content hashing for reliable position tracking
-- **UTF-8 Compatible**: Works with international characters and languages
-
-## License
-
-This plugin is distributed under the [MIT License](LICENSE).
-
-## Plugin metadata and updates
-
-`_meta.lua` contains the display name, RSVP description, literal version, author,
-MIT license and repository URL. KOReader uses the display metadata; ZenPM reads
-the literal version when identifying an installed plugin. A `-dev` suffix marks
-an unreleased development build.
-
-ZenPM's catalog metadata comes from its repository index. The plugin is already
-listed there as `koreader-rsvp-plugin`; adding fields locally does not publish a
-GitHub release or replace the catalog's source-package version. Release archives
-use a single `fastreader.koplugin/` directory with all runtime modules.
-
-## Contributing
-
-Contributions are welcome! Please submit issues and pull requests through the appropriate channels.
-
-Tests use Busted/Luassert and LuaCov, following KOReader's test conventions.
-From the plugin directory:
+Lua 5.1 and LuaJIT are supported. Runtime modules are loaded eagerly before KOReader's
+PluginLoader restores its search path. There are no added runtime dependencies.
 
 ```sh
-make test                      # isolated Busted specs (LuaJIT by default)
+make check-all KOREADER_DIR=/path/to/koreader
 make test LUA=lua5.1
-make coverage                  # LuaCov report
-make integration               # native KOReader specs via its Meson/Busted runner
-make check-all                 # lint, syntax, unit/real KOReader tests and installed ZIP
-make package-check             # build ZIP and test the extracted installation
+make integration KOREADER_DIR=/path/to/koreader \
+  INTEGRATION_ARGS='--busted -- --busted=--shuffle --busted=--repeat=3'
+make integration-coverage KOREADER_DIR=/path/to/koreader
+make package-check KOREADER_DIR=/path/to/koreader
 ```
 
-The isolated specs need Busted and LuaCov for Lua 5.1. Native integration also
-needs a built KOReader emulator and Python 3; it runs headlessly with real
-ReaderUI, document providers, widgets and UIManager in a temporary environment.
-Set `KOREADER_DIR=/path/to/koreader` if the plugin is outside that checkout.
-GitHub Actions runs both layers. See [Testing](docs/testing.md) for dependency
-setup, upstream test discovery and the remaining device checks.
-Runtime responsibilities are split under `fastreader/`; `main.lua` keeps the
-KOReader entry points. Contributor and release requirements are in [AGENTS.md](AGENTS.md).
+Tests use Busted, LuaCov and real KOReader providers/widgets in an isolated native runtime,
+including the extracted release ZIP. See [testing.md](docs/testing.md) and [AGENTS.md](AGENTS.md).
+Run native checks with `SDL_VIDEO_DRIVER=dummy SDL_AUDIODRIVER=dummy` so they never open a window.
+Set `FASTREADER_QA_DIR` to an existing directory to export native player images during tests.
 
----
-
-**Enjoy your enhanced reading experience with FastReader!** 📚⚡
+The original MIT copyright is retained in [LICENSE](LICENSE). Changes in this fork are
+also available under the MIT license.

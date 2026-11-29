@@ -120,7 +120,23 @@ function Harness.new(options)
             h = height, size = size, color = color, radius = radius, antialias = antialias }
     end
 
+    local faces = {}
+    local function get_face(_, name, size)
+        local key = name .. size
+        if not faces[key] then faces[key] = { name = name, size = size } end
+        return faces[key]
+    end
+    local TextBoxWidget = TextWidget:extend{}
+    function TextBoxWidget:init()
+        self.lines_per_page = math.floor((self.height or 1000) / self.face.size)
+        self.vertical_string_list = {}
+        for _ = 1, math.ceil(#split_chars(self.text) * 10 / self.width) do
+            self.vertical_string_list[#self.vertical_string_list + 1] = "line"
+        end
+    end
+    function TextBoxWidget:getSize() return { w = self.width, h = self.height or 30 } end
     local modules = {
+        ["fontlist"] = {getFontList = function() return options.fonts or {} end},
         ["dispatcher"] = { registerAction = function(_, name, action)
             h.actions[name] = action
         end },
@@ -129,15 +145,16 @@ function Harness.new(options)
         ["ui/widget/container/inputcontainer"] = Class,
         ["ui/widget/inputcontainer"] = Class,
         ["ui/widget/textwidget"] = TextWidget,
+        ["ui/widget/textboxwidget"] = TextBoxWidget,
+        ["ui/widget/touchmenu"] = Class,
+        ["ui/widget/textviewer"] = Class,
         ["ui/widget/infomessage"] = Class,
         ["ui/widget/spinwidget"] = Class,
         ["ui/widget/container/framecontainer"] = Class,
         ["ui/widget/overlapgroup"] = Class,
         ["ui/geometry"] = Class,
         ["ui/gesturerange"] = Class,
-        ["ui/font"] = { getFace = function(_, name, size)
-            return { name = name, size = size }
-        end },
+        ["ui/font"] = { getFace = get_face },
         ["ui/rendertext"] = { sizeUtf8Text = function(_, _, _, _, text)
             return { x = #split_chars(text) * 10 }
         end },
@@ -206,7 +223,15 @@ function Harness.new(options)
     function h.document:getPageCount() return #h.pages end
     function h.document:getTextFromPositions() return { text = h.pages[h.page] } end
     function h.document:getTextFromXPointers() return h.pages[h.page] end
-    h.ui = { document = h.document, menu = {}, view = { footer_visible = false } }
+    local book_data = {}
+    h.book_data = book_data
+    h.ui = { document = h.document, menu = {}, view = { footer_visible = false },
+        doc_settings = {
+            readSetting = function(_, key) return book_data[key] end,
+            saveSetting = function(_, key, value) book_data[key] = value end,
+            flush = function() end,
+        } }
+
     function h.ui.menu:registerToMainMenu(plugin) h.menu_plugin = plugin end
     function h.ui:registerPostReaderReadyCallback(callback) h.ready_callback = callback end
     function h.ui:registerTouchZones(zones) h.zones = zones end
