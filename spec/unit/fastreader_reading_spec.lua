@@ -1,7 +1,7 @@
 describe("FastReader reading #unit", function()
     local Harness = require("support/koreader")
     it("reading: starts immediately and advances once per WPM interval", function()
-        local h = Harness.new()
+        local h = Harness.new({settings = {adaptive_pacing = false}})
         local p = h.plugin
         p:startRSVP()
         assert.are.equal(true, p.rsvp_enabled)
@@ -33,7 +33,7 @@ describe("FastReader reading #unit", function()
     end)
 
     it("reading: speed change affects the next scheduled interval", function()
-        local h = Harness.new()
+        local h = Harness.new({settings = {adaptive_pacing = false}})
         h.plugin:startRSVP()
         h.plugin.rsvp_speed = 500
         h:advance(0.24)
@@ -83,7 +83,8 @@ describe("FastReader reading #unit", function()
         local is_rolling = rolling
         local kind = is_rolling and "rolling" or "paged"
         it("reading: " .. kind .. " crosses pages and stops at end of book", function()
-            local h = Harness.new({ rolling = is_rolling, pages = { "one two", "three" } })
+            local h = Harness.new({ rolling = is_rolling, pages = { "one two", "three" },
+                settings = {adaptive_pacing = false} })
             local p = h.plugin
             p:startRSVP()
             h:advance(0.48)
@@ -178,7 +179,7 @@ describe("FastReader reading #unit", function()
     end)
 
     it("resume: same page resumes at saved word and shows position", function()
-        local h = Harness.new()
+        local h = Harness.new({settings = {focus_mode = false}})
         local p = h.plugin
         p:startRSVP()
         h:advance(0.24)

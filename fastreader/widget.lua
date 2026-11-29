@@ -9,7 +9,6 @@ local BB = require("ffi/blitbuffer")
 local Device = require("device")
 local Screen = Device.screen
 local GestureRange = require("ui/gesturerange")
-local util = require("util")
 local Pacing = require("fastreader/pacing")
 local _ = require("fastreader/i18n")
 local T = require("ffi/util").template
@@ -29,14 +28,10 @@ local function inside(rect, pos)
         and pos.y >= rect.y and pos.y < rect.y + rect.h
 end
 local function anchor(word, face)
-    local chars = util.splitToChars(word)
-    local first = 1
-    while chars[first] and (chars[first]:match("^%p$")
-        or chars[first] == "„" or chars[first] == "“" or chars[first] == "«") do
-        first = first + 1
-    end
-    local count = #chars - first + 1
-    local index = math.min(#chars, first - 1 + math.min(5, math.max(1, math.ceil(count / 2))))
+    local chars, core = Pacing.coreChars(word)
+    local count = #core
+    local pivot = count <= 1 and 1 or (count <= 5 and 2 or (count <= 9 and 3 or 4))
+    local index = core[pivot] or 1
     local left = width(table.concat(chars, "", 1, index - 1), face, true)
     local letter = width(chars[index] or "", face, true)
     return left + letter / 2, left, letter
@@ -54,22 +49,27 @@ function Widget:updateDimensions(dimen)
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     local margin = scaled(24)
     self.text_padding = scaled(18)
-    self.box_dimen = Geom:new{ x = margin, y = math.floor(sh * 0.25),
-        w = sw - margin * 2, h = math.min(scaled(150), math.floor(sh * 0.34)) }
+    self.box_dimen = Geom:new{ x = margin, y = math.floor(sh * 0.38),
+        w = sw - margin * 2, h = math.min(scaled(120), math.floor(sh * 0.24)) }
     self.anchor_face = getFace(self.plugin.font_face, self.plugin.font_size)
     self.secondary_face = getFace(self.plugin.font_face, math.max(16, self.plugin.font_size - 6))
-    local h = math.min(scaled(48), math.floor(sh / 9))
+    local h = math.min(scaled(44), math.floor(sh / 12))
     self.controls = {}
-    local available = sw - margin * 2
-    for i = 1, 4 do
-        self.controls[i] = Geom:new{ x = margin + math.floor((i - 1) * available / 4),
-            y = sh - margin - h, w = math.floor(available / 4), h = h }
+    local available = math.min(sw - margin * 2, scaled(360))
+    local left = math.floor((sw - available) / 2)
+    for i = 1, 3 do
+        self.controls[i] = Geom:new{ x = left + math.floor((i - 1) * available / 3),
+            y = sh - margin - h * 2 - scaled(8), w = math.floor(available / 3), h = h }
     end
-    self.speed_down = Geom:new{ x = margin, y = scaled(48), w = scaled(64), h = scaled(42) }
-    self.speed_up = Geom:new{ x = sw - margin - scaled(64), y = scaled(48),
-        w = scaled(64), h = scaled(42) }
-    self.settings_button = Geom:new{ x = margin + scaled(64), y = scaled(48),
-        w = sw - margin * 2 - scaled(128), h = scaled(42) }
+    self.back_button = Geom:new{ x = margin, y = scaled(12), w = scaled(100), h = h }
+    self.controls[4] = self.back_button -- retain the existing exit control contract
+    self.settings_button = Geom:new{ x = sw - margin - scaled(110), y = scaled(12),
+        w = scaled(110), h = h }
+    self.speed_down = Geom:new{ x = left, y = sh - margin - h, w = scaled(64), h = h }
+    self.speed_up = Geom:new{ x = left + available - scaled(64), y = sh - margin - h,
+        w = scaled(64), h = h }
+    self.speed_label = Geom:new{ x = left + scaled(64), y = sh - margin - h,
+        w = available - scaled(128), h = h }
     self.ges_events = {
         Tap = { GestureRange:new{ ges = "tap", range = self.dimen } },
         Swipe = { GestureRange:new{ ges = "swipe", range = self.dimen } },
@@ -87,6 +87,7 @@ function Widget:handleResize(dimen)
     end
     self:freeWidgets()
     self:updateDimensions(dimen)
+    if self.words and self.current_index then self:updateWord(self.words, self.current_index) end
     UIManager:setDirty(nil, "full")
 end
 function Widget:onSetDimensions(dimen) self:handleResize(dimen); return false end
@@ -94,6 +95,8 @@ Widget.onScreenResize = Widget.onSetDimensions
 
 function Widget:onTap(arg, ges)
     local p, pos = self.plugin, ges and ges.pos
+    -- Hidden controls must not remain invisible touch targets.
+    if p.focus_mode and not p.paused then p:pauseRSVP(); return true end
     if pos then
         if self.overflow and inside(self.box_dimen, pos) then
             local viewer = require("ui/widget/textviewer"):new{
@@ -251,54 +254,60 @@ function Widget:paintTo(bb)
         local xpos = box.x + math.floor((box.w - w) / 2)
         local offset, letter_start, letter_width = anchor(self.display_text, self.anchor_face)
         if p.ovp_alignment_enabled and self.display_end == self.current_index then
-            xpos = math.floor(box.x + box.w * 0.36 - offset)
+            xpos = math.floor(box.x + box.w * 0.46 - offset)
             xpos = math.max(box.x + pad, math.min(xpos, box.x + box.w - pad - w))
         end
         local ypos = box.y + math.floor((box.h - word:getSize().h) / 2) - scaled(6)
+        self.focus_x = math.floor(xpos + offset)
         if self.wrapped then
             self.wrapped:paintTo(bb, box.x + pad, box.y + scaled(8))
         else
             word:paintTo(bb, xpos, ypos)
-            if p.ovp_alignment_enabled and p.focus_style == "underline" then
+            if p.ovp_alignment_enabled and self.display_end == self.current_index
+                and p.focus_style == "underline" then
                 bb:paintRect(math.floor(xpos + letter_start), ypos + word:getSize().h + scaled(4),
                     math.max(2, letter_width), scaled(2), BB.COLOR_BLACK)
-            elseif p.ovp_alignment_enabled and p.focus_style == "guides" then
+            elseif p.ovp_alignment_enabled and self.display_end == self.current_index
+                and p.focus_style == "guides" then
                 local cx = math.floor(xpos + offset)
                 bb:paintRect(cx, box.y + scaled(8), 2, scaled(12), BB.COLOR_BLACK)
-                bb:paintRect(cx, box.y + box.h - scaled(32), 2, scaled(12), BB.COLOR_BLACK)
+                bb:paintRect(cx, box.y + box.h - scaled(20), 2, scaled(12), BB.COLOR_BLACK)
             end
         end
-        self:centerLabel(bb, "position", self.overflow and _("Long word · tap to read in full")
-            or T(_("%1–%2 / %3 · this page"), self.current_index, self.display_end, #self.words),
-            { x = box.x, y = box.y + box.h - scaled(24), w = box.w, h = scaled(24) }, 13)
     end
-    bb:paintRect(box.x, box.y, box.w, 1, BB.COLOR_BLACK)
-    bb:paintRect(box.x, box.y + box.h, box.w, 1, BB.COLOR_BLACK)
-    self:centerLabel(bb, "title", "FASTREADER", {x = 0, y = scaled(14), w = sw, h = scaled(28)}, 16, true)
+    if p.focus_mode and not p.paused then
+        self.context_hits = {}
+        return
+    end
+    self:centerLabel(bb, "back", _("‹ Book"), self.back_button, 16)
+    self:centerLabel(bb, "settings", _("Settings"), self.settings_button, 16)
     self:centerLabel(bb, "slower", "−10", self.speed_down, 20)
     self:centerLabel(bb, "faster", "+10", self.speed_up, 20)
-    self:centerLabel(bb, "speed", T(_("%1 WPM · Settings"), p.rsvp_speed), self.settings_button, 18)
+    self:centerLabel(bb, "speed", T(_("%1 WPM"), p.rsvp_speed), self.speed_label, 18)
     local title = p.ui.doc_props and p.ui.doc_props.title or ""
     self:centerLabel(bb, "book", title,
-        { x = box.x, y = box.y - scaled(32), w = box.w, h = scaled(26) }, 14)
+        { x = self.back_button.x + self.back_button.w, y = scaled(12),
+            w = self.settings_button.x - self.back_button.x - self.back_button.w,
+            h = self.back_button.h }, 14)
     if p.paused then
-        self:centerLabel(bb, "state", _("Paused · tap a word to return to it"),
+        self:centerLabel(bb, "state", self.overflow and _("Long word · tap to read in full")
+            or T(_("Paused · %1 / %2 on this page"), self.current_index, #self.words),
             { x = box.x, y = box.y + box.h + scaled(4), w = box.w, h = scaled(22) }, 13)
         self:paintContext(bb)
     else
         self.context_hits = {}
-        self:centerLabel(bb, "hint", _("Tap to pause and see the context"),
-            { x = box.x, y = box.y + box.h + scaled(30), w = box.w, h = scaled(30) }, 16)
         local preview = {}
         for i = self.display_end + 1, math.min(#self.words,
             self.display_end + p.words_preview_count - 1) do preview[#preview + 1] = self.words[i] end
         self:centerLabel(bb, "preview", table.concat(preview, " "),
-            { x = box.x + pad, y = box.y + box.h - scaled(52),
+            { x = box.x + pad, y = box.y + box.h + scaled(8),
                 w = available, h = scaled(26) }, 16)
     end
-    local labels = { _("Rewind"), p.paused and _("Play") or _("Pause"), _("Next"), _("Book") }
-    for i, rect in ipairs(self.controls) do
-        bb:paintBorder(rect.x, rect.y, rect.w, rect.h, 1, BB.COLOR_BLACK, 0, false)
+    local labels = { _("Rewind"), p.paused and _("Play") or _("Pause"), _("Next") }
+    for i = 1, 3 do
+        local rect = self.controls[i]
+        if i == 2 then bb:paintBorder(rect.x, rect.y, rect.w, rect.h, 1,
+            BB.COLOR_BLACK, 0, false) end
         self:centerLabel(bb, "button" .. i, labels[i], rect, 18, i == 2)
     end
 end

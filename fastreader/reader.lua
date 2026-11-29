@@ -82,7 +82,7 @@ function Reader:startRSVP()
     self.needs_reanchor = false
     self.current_word_index = self:shouldResumeFromLastPosition() and self.last_word_index or 1
     self:showRSVPWord(self.words[self.current_word_index])
-    if self.show_position_indicator and self.current_word_index > 1 then
+    if self.show_position_indicator and not self.focus_mode and self.current_word_index > 1 then
         self:showPositionIndicator()
     end
     self:scheduleTick(self.start_delay > 0 and math.max(self.start_delay,

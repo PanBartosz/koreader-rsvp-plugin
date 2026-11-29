@@ -123,7 +123,7 @@ describe("FastReader player #unit", function()
     end)
 
     it("changes speed with buttons and swipes without creating duplicate timers", function()
-        local h, widget = reader()
+        local h, widget = reader({settings = {focus_mode = false}})
         widget:onTap(nil, {pos = {x = widget.speed_up.x + 1, y = widget.speed_up.y + 1}})
         assert.are.equal(260, h.plugin.rsvp_speed)
         widget:onSwipe(nil, {direction = "south"})
@@ -135,6 +135,7 @@ describe("FastReader player #unit", function()
 
     it("pauses to open settings directly from the player", function()
         local h, widget = reader()
+        h.plugin:pauseRSVP()
         local rect = widget.settings_button
         widget:onTap(nil, {pos = {x = rect.x + 1, y = rect.y + 1}})
         assert.is_true(h.plugin.paused)

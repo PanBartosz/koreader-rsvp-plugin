@@ -241,7 +241,7 @@ describe("FastReader KOReader integration #integration", function()
                 bb:fill(Blitbuffer.COLOR_WHITE)
                 widget:paintTo(bb, 0, 0)
                 local box = widget.box_dimen
-                assert.are.equal(0, bb:getPixel(box.x, box.y).a)
+                assert.are.equal(255, bb:getPixel(box.x, box.y).a)
                 local ink = 0
                 -- Exclude fixation ticks as well as the border: only text can
                 -- make pixels dark in this horizontal band.
@@ -271,7 +271,8 @@ describe("FastReader KOReader integration #integration", function()
                 plugin:onSetDimensions(Geom:new{ w = 800, h = 600 })
                 assert.are.equal(800, widget.dimen.w)
                 assert.are.equal(600, widget.dimen.h)
-                assert.are.same({}, widget.word_widgets)
+                assert.are.equal(plugin.words[plugin.current_word_index],
+                    widget.word_widgets[1].text)
                 local bb = Blitbuffer.new(800, 600, Blitbuffer.TYPE_BB8)
                 finally(function() bb:free() end)
                 widget:paintTo(bb, 0, 0)
@@ -309,6 +310,7 @@ describe("FastReader KOReader integration #integration", function()
             end)
 
             it("resumes on the same page and closes its real position indicator", function()
+                plugin.focus_mode = false
                 start()
                 advance(0.24)
                 plugin:stopRSVP()
@@ -324,6 +326,7 @@ describe("FastReader KOReader integration #integration", function()
             end)
 
             it("expires the real position indicator on the UIManager timer", function()
+                plugin.focus_mode = false
                 start()
                 advance(0.24)
                 plugin:stopRSVP()
@@ -503,6 +506,72 @@ describe("FastReader KOReader integration #integration", function()
                 assert.is_nil(plugin.rsvp_timer)
             end)
 
+            it("hides chrome and gates hidden controls through native gesture dispatch", function()
+                start()
+                local widget = plugin.rsvp_widget
+                local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(),
+                    Blitbuffer.TYPE_BB8)
+                finally(function() bb:free() end)
+                widget:paintTo(bb, 0, 0)
+                local box = widget.box_dimen
+                for y = 0, bb:getHeight() - 1 do
+                    if y < box.y or y >= box.y + box.h then
+                        for x = 0, bb:getWidth() - 1 do
+                            assert.are.equal(255, bb:getPixel(x, y).a)
+                        end
+                    end
+                end
+                local focus_x = widget.focus_x
+                local rect = widget.settings_button
+                local function tap()
+                    UIManager:sendEvent(Event:new("Gesture", {
+                        ges = "tap", pos = Geom:new{x = rect.x + 2, y = rect.y + 2},
+                    }))
+                end
+                tap()
+                assert.is_true(plugin.paused)
+                assert.is_nil(plugin.player_menu)
+                assert.is_nil(plugin.rsvp_timer)
+                widget:paintTo(bb, 0, 0)
+                assert.are.equal(focus_x, widget.focus_x)
+                tap()
+                assert.is_true(UIManager:isWidgetShown(plugin.player_menu))
+                plugin.player_menu.close_callback()
+                plugin:resumeRSVP()
+                widget:paintTo(bb, 0, 0)
+                assert.are.equal(focus_x, widget.focus_x)
+                assert.are.equal(0, #widget.context_hits)
+            end)
+
+            it("uses short and long word dwell with the real scheduler", function()
+                plugin.adaptive_pacing = true
+                plugin.rsvp_speed = 300
+                start()
+                local short, long
+                for i, token in ipairs(plugin.tokens) do
+                    if not token.sentence_end and not token.paragraph_end
+                        and not token.clause_end and not token.aside_end and not token.number
+                        and i < #plugin.tokens then
+                        if token.length <= 3 and token.length > 0 then short = i end
+                        if token.length >= 8 then long = i end
+                    end
+                end
+                assert.is_number(short)
+                assert.is_number(long)
+                plugin:seekWord(short)
+                plugin:resumeRSVP()
+                advance(0.14)
+                assert.are.equal(short, plugin.current_word_index)
+                advance(0.02)
+                assert.are.equal(short + 1, plugin.current_word_index)
+                plugin:seekWord(long)
+                plugin:resumeRSVP()
+                advance(0.25)
+                assert.are.equal(long, plugin.current_word_index)
+                advance(0.16)
+                assert.are.equal(long + 1, plugin.current_word_index)
+            end)
+
             it("opens real player settings, applies a profile and closes cleanly", function()
                 start()
                 plugin:showPlayerSettings()
@@ -519,7 +588,7 @@ describe("FastReader KOReader integration #integration", function()
             end)
 
             it("renders the player and pause context at portrait and landscape sizes", function()
-                plugin:applyProfile("comfort")
+                plugin:applyProfile("focus")
                 start()
                 plugin:pauseRSVP()
                 local widget = plugin.rsvp_widget

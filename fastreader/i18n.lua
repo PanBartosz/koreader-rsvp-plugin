@@ -1,6 +1,40 @@
 -- Keep KOReader translations when available; provide the fork's Polish strings locally.
 local gettext = require("gettext")
 local polish = {
+    ["‹ Book"] = "‹ Książka", ["Settings"] = "Ustawienia",
+    ["%1 WPM"] = "%1 sł./min",
+    ["Recognition point (one word)"] = "Punkt rozpoznania (jedno słowo)",
+    ["Aligns one word at a time to its recognition point. Enabling this selects " ..
+        "one-word reading; choosing a group disables alignment."] =
+        "Wyrównuje pojedyncze słowa do punktu rozpoznania. Włączenie wybiera jedno słowo; " ..
+        "wybór grupy wyłącza wyrównanie.",
+    ["Paused · %1 / %2 on this page"] = "Pauza · %1 / %2 na tej stronie",
+    ["Adaptive timing"] = "Rytm czytania",
+    ["Long words"] = "Długie słowa",
+    ["Short/common word boost (%)"] = "Przyspieszenie krótkich / częstych (%)",
+    ["Numbers"] = "Liczby", ["Comma / semicolon pause"] = "Pauza przy przecinku / średniku",
+    ["Sentence pause"] = "Pauza na końcu zdania",
+    ["Paragraph pause"] = "Pauza na końcu akapitu",
+    ["Closing parenthesis pause"] = "Pauza po zamknięciu nawiasu",
+    ["Minimum word time (ms)"] = "Minimalny czas słowa (ms)",
+    ["Overall extra-time strength"] = "Ogólna siła wydłużania",
+    ["How timing works"] = "Jak działa rytm czytania",
+    ["Hide controls while reading"] = "Ukrywaj sterowanie podczas czytania",
+    ["Only the word and focus marker remain. Tap anywhere to pause and show controls."] =
+        "Zostają tylko słowo i punkt skupienia. Dotknij ekranu, aby zatrzymać i pokazać sterowanie.",
+    ["Long words and numbers get more time; short and common Polish/English words " ..
+        "can pass faster. Timing is heuristic, not a measure of comprehension."] =
+        "Długie słowa i liczby dostają więcej czasu, a krótkie i częste słowa polskie / angielskie " ..
+        "mogą przechodzić szybciej. To reguły tempa, nie pomiar rozumienia.",
+    ["Long-word and number values are weights: " ..
+        "0 disables them, 1 is normal. Pause values add base-word durations. " ..
+        "At 300 WPM, a sentence pause of 1 adds 200 ms. " ..
+        "The minimum time limits very brief words on e-ink. " ..
+        "Disable Adaptive pacing for strictly constant timing."] =
+        "Wagi długich słów i liczb: 0 wyłącza, 1 to zwykła siła. " ..
+        "Pauzy dodają wielokrotność czasu bazowego słowa. Przy 300 sł./min " ..
+        "pauza zdania równa 1 dodaje 200 ms. Minimalny czas zapobiega bardzo " ..
+        "krótkim ekspozycjom na e-inku. Wyłącz Tempo adaptacyjne, aby uzyskać stały rytm.",
     ["%1–%2 / %3 · this page"] = "%1–%2 / %3 · na tej stronie",
     ["%1 WPM · Settings"] = "%1 sł./min · Ustawienia",
     ["Paused · tap a word to return to it"] = "Pauza · dotknij słowa, aby do niego wrócić",

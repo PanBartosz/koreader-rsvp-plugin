@@ -86,6 +86,7 @@ function Menu:addToMainMenu(menu_items)
                 end,
                 callback = function()
                     self.ovp_alignment_enabled = not self.ovp_alignment_enabled
+                    if self.ovp_alignment_enabled then self.chunk_size = 1 end
                     self:saveSettings()
 
                     if self.ovp_alignment_enabled then
@@ -100,7 +101,8 @@ function Menu:addToMainMenu(menu_items)
                         })
                     end
                 end,
-                help_text = _("Aligns each word to its optimal recognition point and shows the subtle crosshair guide."),
+                help_text = _("Aligns one word at a time to its recognition point. Enabling this selects " ..
+                    "one-word reading; choosing a group disables alignment."),
             },
             {
                 text_func = function()
@@ -272,7 +274,7 @@ local function number(self, label, key, min, max, step)
             UIManager:show(require("ui/widget/spinwidget"):new{
                 title_text = label, value = self[key], value_min = min, value_max = max,
                 value_step = step or 1, value_hold_step = step or 1,
-                precision = (step or 1) < 1 and "%.1f" or "%d",
+                precision = (step or 1) < 1 and "%.2f" or "%d",
                 callback = function(spin)
                     self[key] = spin.value
                     update(self)
@@ -311,12 +313,39 @@ function Menu:comfortItems()
         number(self, _("Words per group"), "chunk_size", 1, 3),
         { text = _("Adaptive pacing"), checked_func = function() return self.adaptive_pacing end,
             callback = function() self.adaptive_pacing = not self.adaptive_pacing; update(self) end,
-            help_text = _("Pause at punctuation, paragraphs, numbers and long words. " ..
-                "Abbreviations are recognized heuristically, not by a language model.") },
-        number(self, _("Pause strength"), "pause_strength", 0, 3, 0.25),
-        number(self, _("Warm-up words"), "warmup_words", 0, 30),
-        number(self, _("Initial dwell (seconds)"), "start_delay", 0, 3, 0.1),
+            help_text = _("Long words and numbers get more time; short and common Polish/English words " ..
+                "can pass faster. Timing is heuristic, not a measure of comprehension.") },
+        { text = _("Adaptive timing"), sub_item_table = {
+            number(self, _("Long words"), "word_length_strength", 0, 3, 0.25),
+            number(self, _("Short/common word boost (%)"), "short_word_boost", 0, 50, 5),
+            number(self, _("Numbers"), "number_strength", 0, 3, 0.25),
+            number(self, _("Comma / semicolon pause"), "clause_pause", 0, 3, 0.1),
+            number(self, _("Sentence pause"), "sentence_pause", 0, 5, 0.25),
+            number(self, _("Paragraph pause"), "paragraph_pause", 0, 8, 0.25),
+            number(self, _("Closing parenthesis pause"), "aside_pause", 0, 2, 0.05),
+            number(self, _("Minimum word time (ms)"), "minimum_word_ms", 0, 500, 10),
+            number(self, _("Warm-up words"), "warmup_words", 0, 30),
+            number(self, _("Initial dwell (seconds)"), "start_delay", 0, 3, 0.1),
+            number(self, _("Overall extra-time strength"), "pause_strength", 0, 3, 0.25),
+            { text = _("How timing works"), callback = function()
+                UIManager:show(InfoMessage:new{ text = _("Long-word and number values are weights: " ..
+                    "0 disables them, 1 is normal. Pause values add base-word durations. " ..
+                    "At 300 WPM, a sentence pause of 1 adds 200 ms. " ..
+                    "The minimum time limits very brief words on e-ink. " ..
+                    "Disable Adaptive pacing for strictly constant timing.") })
+            end },
+        } },
+        { text = _("Hide controls while reading"), checked_func = function() return self.focus_mode end,
+            callback = function() self.focus_mode = not self.focus_mode; update(self) end,
+            help_text = _("Only the word and focus marker remain. Tap anywhere to pause and show controls.") },
         { text = _("Typography"), sub_item_table = {
+            { text = _("Recognition point (one word)"),
+                checked_func = function() return self.ovp_alignment_enabled end,
+                callback = function()
+                    self.ovp_alignment_enabled = not self.ovp_alignment_enabled
+                    if self.ovp_alignment_enabled then self.chunk_size = 1 end
+                    update(self)
+                end },
             number(self, _("Text size"), "font_size", 20, 60),
             choice(self, _("Typeface"), "font_face", typefaces()),
             choice(self, _("Focus marker"), "focus_style", {

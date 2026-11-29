@@ -1,5 +1,35 @@
 -- Pure text/pacing policy. Durations are dwell times, never catch-up deadlines.
 local Pacing = {}
+-- Small, explicit PL/EN function-word list, not a frequency model or difficulty score.
+local common = {}
+for word in ("a an the and or but for with from that this have has was were " ..
+    "i w z na jest się nie że do od o dla co jak ale za ze tego tej ten ta to"):gmatch("%S+") do
+    common[word] = true
+end
+local nonword = {}
+for char in ("„“”‘’‚«»‹›…–—‑−·•。！？、，；：（）［］"):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    nonword[char] = true
+end
+local lowercase = { ["Ą"] = "ą", ["Ć"] = "ć", ["Ę"] = "ę", ["Ł"] = "ł",
+    ["Ń"] = "ń", ["Ó"] = "ó", ["Ś"] = "ś", ["Ź"] = "ź", ["Ż"] = "ż" }
+
+-- Return base-character indices for timing and fixation. Preserve the original token
+-- for display. Combining diacritics do not count twice; punctuation is not a letter.
+function Pacing.coreChars(text)
+    local chars, indices, clean = {}, {}, {}
+    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        chars[#chars + 1] = char
+        local byte = char:byte()
+        local combining = (byte == 204 or byte == 205) -- U+0300..U+036F
+            and (byte == 204 or (char:byte(2) or 0) <= 175)
+        if not combining and not nonword[char]
+            and not (byte < 128 and not char:match("%w")) then
+            indices[#indices + 1] = #chars
+            clean[#clean + 1] = lowercase[char] or char:lower()
+        end
+    end
+    return chars, indices, table.concat(clean)
+end
 local abbreviations = {}
 for word in ("dr prof mgr inż hab np tj tzn itd itp m.in r nr str godz ul im św " ..
     "mr mrs ms drs st sr jr vs etc e.g i.e fig vol pp no"):gmatch("%S+") do
@@ -37,12 +67,15 @@ function Pacing.tokenize(text, paragraph_newline)
         local sentence = tail:find("[!?]$") ~= nil or tail:find("…$", 1) ~= nil
         if tail:find("%.$") and not abbreviations[stem]
             and not tail:match("^%a%.$") then sentence = true end
+        local _, core, clean = Pacing.coreChars(word)
+        local _, digits = word:gsub("%d", "")
         words[#words + 1] = word
         tokens[#tokens + 1] = {
-            text = word, finish = finish, length = Pacing.length(word),
+            text = word, finish = finish, length = #core, common = common[clean] == true,
             sentence_end = sentence, paragraph_end = false,
             clause_end = tail:find("[,;:]$") ~= nil,
-            number = tail:find("%d") ~= nil,
+            number = digits > 0, digits = digits,
+            aside_end = word:find("[%)%]][,;:.!?]*$") ~= nil,
         }
     end
     return words, tokens
@@ -57,23 +90,37 @@ function Pacing.chunkEnd(tokens, start, size)
 end
 
 function Pacing.duration(tokens, first, last, options, elapsed_words)
-    local beats = last - first + 1
+    local base = 60 / options.rsvp_speed
+    local duration = (last - first + 1) * base
     if options.adaptive_pacing then
-        local extra = 0
+        duration = 0
+        local strength = options.pause_strength or 1
         for i = first, last do
             local token = tokens[i]
-            extra = extra + math.min(1, math.max(0, token.length - 8) * 0.09)
-            if token.number then extra = extra + 0.25 end
+            local factor = 1
+            if not token.number and (token.common or token.length <= 3) then
+                factor = 1 / (1 + (options.short_word_boost or 30) / 100)
+            else
+                factor = factor + math.min(1, math.max(0, token.length - 5) * 0.1)
+                    * (options.word_length_strength or 1) * strength
+            end
+            if token.number then
+                factor = factor + (0.15 + math.min(0.75, ((token.digits or 1) - 1) * 0.1))
+                    * (options.number_strength or 1) * strength
+            end
+            duration = duration + math.max((options.minimum_word_ms or 120) / 1000, base * factor)
         end
         local tail = tokens[last]
-        if tail.paragraph_end then extra = extra + 2
-        elseif tail.sentence_end then extra = extra + 1.25
-        elseif tail.clause_end then extra = extra + 0.45 end
-        beats = beats + extra * (options.pause_strength or 1)
+        local pause = 0
+        if tail.paragraph_end then pause = options.paragraph_pause or 2
+        elseif tail.sentence_end then pause = options.sentence_pause or 1
+        elseif tail.clause_end then pause = options.clause_pause or 0.4
+        elseif tail.aside_end then pause = options.aside_pause or 0.15 end
+        duration = duration + base * pause * strength
     end
     local ramp = options.warmup_words or 0
     local factor = ramp > 0 and 1 + 0.5 * math.max(0, 1 - (elapsed_words or 0) / ramp) or 1
-    return beats * 60 / options.rsvp_speed * factor
+    return duration * factor
 end
 
 function Pacing.sentenceStart(tokens, index, previous)

@@ -181,3 +181,16 @@ it does not replace native widgets or providers with doubles. CI builds the pinn
 Set `FASTREADER_QA_DIR` to an existing output directory to save native player screenshots.
 Those captures check layout, not physical e-ink performance. The runtime and sources used
 for the release candidate are KOReader `9192014d8bd82a91dc1012473be0f238dedfdb54` (2026.07.1).
+
+## Focused playback and natural timing (RC2)
+
+`spec/unit/fastreader_focus_spec.lua` covers independent timing weights, lexical length,
+short/common-word acceleration, numeric complexity, minimum exposure, saved preferences,
+ORP/group exclusion, hidden-control hit testing and rotation without losing the word.
+Native tests additionally check the blank framebuffer outside the focus band, real touch
+dispatch and adaptive short/long dwell using the actual UIManager scheduler. The native
+resize case checks word content immediately after rotation, before resume or a manual redraw.
+
+Local RC2 validation uses `make check-all`, `make test LUA=lua5.1`, and the documented
+three shuffled native repeats: 113 unit cases, 58 native cases per run, including the
+extracted release ZIP. These checks remain separate from a physical e-ink trial.

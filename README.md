@@ -5,14 +5,14 @@ focused on comfortable e-ink reading and integration with the book already open 
 It uses KOReader's document providers, page navigation and per-book sidecars. There is no
 second library, cloud service, account or separate ebook parser.
 
-**2.0.0-rc.1 is a release candidate.** Native rendering and integration are tested on
+**2.0.0-rc.2 is a release candidate.** Native rendering and integration are tested on
 KOReader 2026.07.1. Physical refresh quality, ghosting and button ergonomics need a device
 trial; a desktop framebuffer cannot establish those results.
 
 ## Current interface
 
 <p>
-  <img src="docs/images/player.png" width="280" alt="FastReader playing a two-word group at 250 base WPM">
+  <img src="docs/images/player.png" width="280" alt="FastReader focused playback with one word and recognition-point guides">
   <img src="docs/images/context.png" width="280" alt="Paused FastReader showing selectable sentence context">
   <img src="docs/images/settings.png" width="280" alt="FastReader profiles, pacing, typography and e-ink settings">
 </p>
@@ -23,11 +23,22 @@ The screen captures show layout; they do not simulate physical e-ink response or
 
 ## What changed
 
-- Original punctuation and Unicode text are retained. Pauses account for clauses,
-  sentences, paragraphs, numbers and long words, with adjustable strength.
+- Focused playback shows only the word and fixation marker. Tap anywhere to pause and
+  reveal context, a compact toolbar, speed controls and settings. Hidden buttons have no
+  active touch targets. The word stays in the same place when controls appear.
+- Natural timing gradually lengthens words above five base characters. Short words and a
+  small explicit list of common Polish/English words can pass faster. Numbers receive an
+  additional delay that grows with digit count. Quotes, punctuation and combining accents
+  do not inflate word length. This is a heuristic, not a linguistic difficulty model.
+- **Adaptive timing** provides independent long-word, short/common-word, number, comma,
+  sentence, paragraph and closing-parenthesis controls. A configurable minimum exposure
+  defaults to 120 ms. This is a conservative default to try on e-ink, not hardware calibration.
+- Single-word recognition-point alignment and multiword groups are mutually exclusive.
+  Enabling alignment selects one word; choosing groups disables alignment and its marker.
+  Existing grouped preferences are migrated to centered groups.
 - Actual groups of 1–3 words advance together. Groups end at punctuation and shrink to
   fit the available width. WPM describes the **base word rate**, not the final average
-  including pauses. Two words at 300 WPM take 400 ms before adaptive pauses.
+  including pauses. Two words at 300 WPM take 400 ms with adaptive timing disabled.
 - Optional warm-up starts at two-thirds of the chosen rate and reaches it over the
   configured number of words. Initial dwell gives you time to find the text.
 - Tap to pause, see nearby text and select an exact word. Rewind and Next navigate
@@ -60,8 +71,12 @@ The screen captures show layout; they do not simulate physical e-ink response or
    `fastreader.koplugin/` directory. Existing preference keys are retained.
 3. Restart KOReader. Open a book, then **Tools → More tools → FastReader → Start/Stop RSVP**,
    or use the existing **RSVP Reading** dispatcher action/assigned gesture.
-4. Tap the speed/settings label in the player. Start with **Reading profiles → E-ink comfort**
-   for two-word groups, or **Focus** for single words. Profiles preserve your WPM.
+4. Tap anywhere to pause, then **Settings → Reading profiles → Focus** for single-word,
+   focused playback with adaptive timing. **E-ink comfort** selects centered two-word groups.
+   Profiles preserve your WPM; Focus also preserves your chosen typeface.
+5. Adjust **Settings → Adaptive timing** to tune each timing rule independently. Turn off
+   **Hide controls while reading** if you prefer persistent controls. The first tap in
+   focused playback always pauses; a second tap can activate a revealed control.
 
 This is a replacement for FastReader, not an additional plugin: keep one installation with
 that folder name. Existing Bookshelf shortcuts and dispatcher bindings still work. This
@@ -77,20 +92,40 @@ fork is not the upstream entry in ZenPM's catalog; use releases from **PanBartos
 | Next / swipe right | Start of next sentence on this page |
 | Play / page-forward / Enter | Pause / play |
 | −10 / +10 / swipe down or up | Change base speed |
-| Speed/settings label | Open settings, remain paused on return |
-| Book / Back / Menu | Close RSVP and return to normal reading |
+| Settings (visible while paused) | Open settings, remain paused on return |
+| Top-left Book / Back / Menu | Close RSVP and return to normal reading |
 | Rotate / suspend | Pause; never resume silently |
 
 An unusually long token wraps. If it still does not fit, playback pauses and tapping the
 focus band opens the full text in KOReader's scrollable viewer. It is not silently skipped.
-The optional preview is a separate look-ahead; only the bold focus group advances the cursor.
+The optional preview is available with persistent controls; focused playback hides it.
+Only the focus word/group advances the cursor.
 
 ## Reading profiles and limits
 
 **Comfort** uses two-word groups, adaptive pauses, eight warm-up words and a 0.6-second
-initial dwell. **Focus** uses one word and six warm-up words. **Constant timing** disables
-pauses and warm-up for comparison. The factory settings retain a one-word group and your
-existing speed; select a profile explicitly when upgrading.
+initial dwell. **Focus** uses one word, recognition-point guides, eight warm-up words,
+0.6-second initial dwell and the default adaptive weights. **Constant timing** disables
+adaptive timing (including the exposure floor) and warm-up for comparison. Existing speed,
+font and group size are retained on upgrade; focused playback is enabled by default.
+Select Focus to replace an existing grouped setup with the single-word experience.
+
+At 300 base WPM, after warm-up and without punctuation, the default settings give:
+
+| Example | Exposure |
+| --- | --- |
+| `i`, `jest` (short/common) | 154 ms |
+| `czyta` (5 characters) | 200 ms |
+| `księga` (6 characters) | 220 ms |
+| `przeciwieństwo` (14 characters) | 380 ms |
+| `123` (three digits) | 270 ms |
+| `czyta.` (sentence boundary) | 400 ms |
+
+The period adds one base-word duration (200 ms here). Paragraph pauses replace sentence
+pauses rather than adding both; closing-parenthesis pauses apply only when no stronger
+boundary is present. Groups sum the dwell of every displayed word and add their boundary
+pause once. No adaptive reading-speed or comprehension measurement is performed.
+See [timing research and decisions](docs/adaptive-timing.md) for exact rules and sources.
 
 Pacing is heuristic, including a small Polish/English abbreviation list. It does not perform
 linguistic parsing, OCR or comprehension analysis. Continuous unspaced CJK and complex mixed
@@ -106,7 +141,10 @@ are global, cursors are per book. No synchronization service is added by this pl
 
 ## Why these features
 
-The research emphasized adjustable pauses and chunking from
+The current focused screen and short/common-word acceleration are informed by source
+inspection of [Speeedy](https://github.com/sami-29/speeedy). The Lua implementation is
+independent, with a gradual length curve, digit-sensitive delays and an exposure floor.
+The earlier research covered adjustable pauses and chunking from
 [SwiftRead](https://swiftread.helpscoutdocs.com/article/108-syncing-importing-your-legacy-extension-settings)
 and [Spreeder](https://helpdesk.ereflect.com/portal/en/kb/articles/advanced-settings),
 context and rewind from [FlowRead](https://github.com/ankitchouhan1020/flowread), and the
